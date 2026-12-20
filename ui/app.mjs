@@ -1,726 +1,1604 @@
+import { MESSAGES, normalizeLanguage } from './i18n.mjs';
+import { ICONS, iconEl } from './icons.mjs';
+
 const $ = (id) => document.getElementById(id);
 const token = document.querySelector('meta[name="codex-eval-token"]')?.content || '';
-const LANGUAGE_KEY = 'codex-eval-language';
-const PREF_KEY = 'codex-eval-preferences';
-
-const MESSAGES = {
-  en: {
-    title: 'Codex Eval', subtitle: 'Per-account model evaluation inside Magpie', language: 'Language', refresh: 'Refresh', ready: 'Ready',
-    targetSection: 'Target', account: 'Account', model: 'Model', testSection: 'Evaluation', candy: 'Candy', fingerprint: 'Fingerprint', pelican: 'Pelican',
-    runs: 'Rounds', variant: 'Version', original: 'Original', combined: 'All-in-one', effort: 'Reasoning', defaultEffort: 'Default', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high',
-    requestMode: 'Protocol', responses: 'Responses API', chat: 'Chat Completions', start: 'Start test', cancel: 'Cancel',
-    pinHint: 'Requests stay pinned to the selected account and never fall back to another. Each request consumes that account’s quota.',
-    verdict: 'Verdict', accuracy: 'Accuracy', validAnswers: 'Valid answers', answerBreakdown: 'Answer breakdown', waitingChart: 'The chart appears after a test', rawDetails: 'Raw details',
-    loading: 'Loading…', running: 'Running…', completed: 'Complete', canceled: 'Canceled', failed: 'Failed', refreshing: 'Refreshing…',
-    noAccounts: 'No accounts found. Add a provider or sign in through Magpie first.', noModels: 'This account has no text models available.',
-    selectModel: 'Select an available model first.',
-    accountMeta: '{provider} · {kind} · {state}', accountOn: 'On', accountOff: 'Off', kindKey: 'API key', kindAccount: 'Subscription',
-    loadingCatalog: 'Reading Magpie accounts and models…', catalogFailed: 'Could not load the Magpie catalog', noValidAnswers: 'No valid answers',
-    correctOfValid: '{correct} correct / {graded} valid', attribution: 'Attribution probability', validSamples: 'Valid samples', testModel: 'Test model',
-    candidateProbabilities: 'Candidate attribution probabilities', generatedArtwork: 'Generated artwork', artworkLabel: 'Artwork', noChart: 'No chart data for this result',
-    noChartPartial: 'Three valid samples are required for attribution probabilities.', previewTitle: 'Model-generated HTML or SVG', rawAnswer: 'Raw response',
-    round: 'Round {n}', statusCorrect: 'Correct', statusWrong: 'Incorrect', statusFailed: 'Failed', statusCanceled: 'Canceled', statusRunning: 'Running',
-    fpMatch: 'Matches test model', fpDiffers: 'Differs from test model', fpPartial: 'Partial sample', fpNotModel: 'Not model-like', fpNoSamples: 'No valid number sequences',
-    fpClosest: 'Closest model: {model}', fpFamily: 'Family: {family}', fpUsed: 'Valid samples: {used} / {total}', fpSample: 'Challenge {n}',
-    fpParsed: '{count} valid numbers', fpAttempts: '{n} attempts', fpRoute: 'Actual route: {provider} / {model}', fpError: 'Error: {error}', fpSampleRaw: 'Raw numbers',
-    fingerprintBank: 'Fingerprint bank', bankModels: '{count} models', updateBank: 'Update bank', checkingBank: 'Checking…',
-    bankUpdated: 'Fingerprint bank updated', bankLatest: 'Fingerprint bank is up to date',
-    pelicanGenerated: 'Artwork generated', pelicanFailed: 'No artwork returned', pelicanPreviewError: 'No preview available', pelicanVariant: 'Version: {variant}',
-    testFailed: 'Test failed', route: 'Actual route: {provider} / {model}', usage: 'Tokens in {input} / out {output} / reasoning {reasoning}', duration: '{seconds}s · {attempts} requests',
-  },
-  'zh-Hant': {
-    title: 'Codex 降智測試', subtitle: '在 Magpie 裡逐帳號測試模型表現', language: '介面語言', refresh: '重新整理', ready: '就緒',
-    targetSection: '測試對象', account: '帳號', model: '模型', testSection: '測試項目', candy: '糖果題', fingerprint: '指紋檢測', pelican: '畫鵜鶘',
-    runs: '測試次數', variant: '圖片版本', original: '原版', combined: '多合一版', effort: '推理強度', defaultEffort: '預設', minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '極高',
-    requestMode: '請求模式', responses: 'Responses API', chat: 'Chat Completions', start: '開始測試', cancel: '取消',
-    pinHint: '測試固定使用所選帳號，失敗不會自動換號。每次請求會消耗該帳號的額度。',
-    verdict: '測試判定', accuracy: '正確率', validAnswers: '有效回答', answerBreakdown: '作答分布', waitingChart: '完成測試後顯示圖表', rawDetails: '原始明細',
-    loading: '載入中…', running: '測試中…', completed: '測試完成', canceled: '已取消', failed: '請求失敗', refreshing: '正在重新整理…',
-    noAccounts: '找不到可用帳號。請先在 Magpie 新增供應商或登入帳號。', noModels: '這個帳號沒有可用的文字模型。',
-    selectModel: '請先選擇這個帳號可用的模型。',
-    accountMeta: '{provider} · {kind} · {state}', accountOn: '啟用', accountOff: '停用', kindKey: 'API Key', kindAccount: '訂閱帳號',
-    loadingCatalog: '正在讀取 Magpie 帳號與模型…', catalogFailed: '無法讀取 Magpie 目錄', noValidAnswers: '未取得有效回答',
-    correctOfValid: '答對 {correct} / 有效回答 {graded}', attribution: '歸因機率', validSamples: '有效題數', testModel: '測試模型',
-    candidateProbabilities: '候選模型歸因機率', generatedArtwork: '生成圖片', artworkLabel: '圖片版本', noChart: '此結果沒有可繪製的資料',
-    noChartPartial: '需要 3 題有效樣本才能計算歸因機率。', previewTitle: '模型生成的 HTML 或 SVG', rawAnswer: '原始回答',
-    round: '第 {n} 次', statusCorrect: '答對', statusWrong: '答錯', statusFailed: '請求失敗', statusCanceled: '已取消', statusRunning: '進行中',
-    fpMatch: '與測試模型一致', fpDiffers: '與測試模型不一致', fpPartial: '部分樣本', fpNotModel: '不像語言模型回答', fpNoSamples: '未取得有效的數字序列',
-    fpClosest: '最接近模型：{model}', fpFamily: '模型家族：{family}', fpUsed: '有效題數：{used} / {total}', fpSample: '第 {n} 題',
-    fpParsed: '{count} 個有效數字', fpAttempts: '嘗試 {n} 次', fpRoute: '實際路由：{provider} / {model}', fpError: '錯誤：{error}', fpSampleRaw: '原始數字',
-    fingerprintBank: '指紋參考庫', bankModels: '{count} 個模型', updateBank: '更新參考庫', checkingBank: '正在檢查…',
-    bankUpdated: '指紋參考庫已更新', bankLatest: '指紋參考庫已是最新版',
-    pelicanGenerated: '圖片已生成', pelicanFailed: '未取得圖片', pelicanPreviewError: '沒有可顯示的預覽', pelicanVariant: '版本：{variant}',
-    testFailed: '測試失敗', route: '實際路由：{provider} / {model}', usage: 'Token 輸入 {input} / 輸出 {output} / 推理 {reasoning}', duration: '{seconds} 秒 · {attempts} 次請求',
-  },
-  'zh-Hans': {
-    title: 'Codex 降智测试', subtitle: '在 Magpie 里逐账号测试模型表现', language: '界面语言', refresh: '刷新', ready: '就绪',
-    targetSection: '测试对象', account: '账号', model: '模型', testSection: '测试项目', candy: '糖果题', fingerprint: '指纹检测', pelican: '画鹈鹕',
-    runs: '测试次数', variant: '图片版本', original: '原版', combined: '多合一版', effort: '推理强度', defaultEffort: '默认', minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '极高',
-    requestMode: '请求模式', responses: 'Responses API', chat: 'Chat Completions', start: '开始测试', cancel: '取消',
-    pinHint: '测试固定使用所选账号，失败不会自动换号。每次请求会消耗该账号的额度。',
-    verdict: '测试判定', accuracy: '正确率', validAnswers: '有效回答', answerBreakdown: '答题分布', waitingChart: '完成测试后显示图表', rawDetails: '原始明细',
-    loading: '加载中…', running: '测试中…', completed: '测试完成', canceled: '已取消', failed: '请求失败', refreshing: '正在刷新…',
-    noAccounts: '找不到可用账号。请先在 Magpie 添加供应商或登录账号。', noModels: '这个账号没有可用的文字模型。',
-    selectModel: '请先选择这个账号可用的模型。',
-    accountMeta: '{provider} · {kind} · {state}', accountOn: '启用', accountOff: '停用', kindKey: 'API Key', kindAccount: '订阅账号',
-    loadingCatalog: '正在读取 Magpie 账号与模型…', catalogFailed: '无法读取 Magpie 目录', noValidAnswers: '未取得有效回答',
-    correctOfValid: '答对 {correct} / 有效回答 {graded}', attribution: '归因概率', validSamples: '有效题数', testModel: '测试模型',
-    candidateProbabilities: '候选模型归因概率', generatedArtwork: '生成图片', artworkLabel: '图片版本', noChart: '此结果没有可绘制的数据',
-    noChartPartial: '需要 3 题有效样本才能计算归因概率。', previewTitle: '模型生成的 HTML 或 SVG', rawAnswer: '原始回答',
-    round: '第 {n} 次', statusCorrect: '答对', statusWrong: '答错', statusFailed: '请求失败', statusCanceled: '已取消', statusRunning: '进行中',
-    fpMatch: '与测试模型一致', fpDiffers: '与测试模型不一致', fpPartial: '部分样本', fpNotModel: '不像语言模型回答', fpNoSamples: '未取得有效的数字序列',
-    fpClosest: '最接近模型：{model}', fpFamily: '模型家族：{family}', fpUsed: '有效题数：{used} / {total}', fpSample: '第 {n} 题',
-    fpParsed: '{count} 个有效数字', fpAttempts: '尝试 {n} 次', fpRoute: '实际路由：{provider} / {model}', fpError: '错误：{error}', fpSampleRaw: '原始数字',
-    fingerprintBank: '指纹参考库', bankModels: '{count} 个模型', updateBank: '更新参考库', checkingBank: '正在检查…',
-    bankUpdated: '指纹参考库已更新', bankLatest: '指纹参考库已是最新版',
-    pelicanGenerated: '图片已生成', pelicanFailed: '未取得图片', pelicanPreviewError: '没有可显示的预览', pelicanVariant: '版本：{variant}',
-    testFailed: '测试失败', route: '实际路由：{provider} / {model}', usage: 'Token 输入 {input} / 输出 {output} / 推理 {reasoning}', duration: '{seconds} 秒 · {attempts} 次请求',
-  },
-};
+const LANG_KEY = 'codex-eval-language';
+const THEME_KEY = 'codex-eval-theme';
+const PREF_KEY = 'codex-eval-prefs-v3';
+const PREVIEW_CSP = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">`;
 
 const state = {
-  language: 'zh-Hant', test: 'candy', accounts: [], models: [], job: null, busy: false, polling: 0,
-  statusKey: 'ready', statusTone: '', statusProgress: '', previewUrl: null,
-  fingerprint: null, fingerprintBusy: false, fingerprintNotice: '', fingerprintNoticeTone: '', fingerprintPoll: null,
+  language: 'zh-Hans',
+  themeMode: 'auto', // auto | light | dark
+  hostTheme: null,
+  view: 'workbench', // workbench | history
+  test: 'pelican',
+  accounts: [],
+  models: [],
+  customPresets: [],
+  providerFilter: 'all',
+  accountSearch: '',
+  selectedPins: new Set(),
+  fingerprint: null,
+  fingerprintBusy: false,
+  fingerprintNote: '',
+  fingerprintNoteErr: false,
+  runs: new Map(), // runId -> run object (newest ordered on render)
+  activeRunId: null,
+  historyItems: [],
+  historyTotal: 0,
+  historyFilter: { test: 'all', account: '', tag: '', q: '' },
+  historyDetailRun: null,
+  openTagMenuKey: null,
+  previewCache: new Map(), // previewId -> { kind, html, hasScript }
+  modal: { open: false, items: [], index: 0, mode: 'preview', runId: null, rawPayload: null },
+  eventSource: null,
+  toastTimer: null,
+  tickTimer: null,
+  refreshing: false,
 };
 
 function t(key, vars = {}) {
-  const dictionary = MESSAGES[state.language] || MESSAGES.en;
-  const template = dictionary[key] ?? MESSAGES.en[key] ?? key;
-  return template.replace(/\{(\w+)\}/g, (_, name) => vars[name] ?? '');
+  const dict = MESSAGES[state.language] || MESSAGES.en;
+  const tpl = dict[key] ?? MESSAGES.en[key] ?? key;
+  return tpl.replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ''));
 }
 
-function normalizeLanguage(value) {
-  if (value === 'zh-Hans' || value === 'zh-CN' || value === 'zh') return 'zh-Hans';
-  if (value === 'zh-Hant' || value === 'zh-TW' || value === 'zh-HK') return 'zh-Hant';
-  return 'en';
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === 'class') node.className = v;
+    else if (k === 'text') node.textContent = String(v);
+    else if (k === 'dataset') Object.assign(node.dataset, v);
+    else if (k.startsWith('on') && typeof v === 'function') node.addEventListener(k.slice(2).toLowerCase(), v);
+    else if (v === true) node.setAttribute(k, '');
+    else node.setAttribute(k, String(v));
+  }
+  for (const child of children.flat()) {
+    if (child === null || child === undefined || child === false) continue;
+    node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+  return node;
 }
 
-function loadPreferences() {
+function loadPrefs() {
   try { return JSON.parse(localStorage.getItem(PREF_KEY) || '{}'); }
   catch { return {}; }
 }
 
-function savePreferences() {
+function savePrefs() {
   try {
     localStorage.setItem(PREF_KEY, JSON.stringify({
-      account: $('account').value, model: $('model').value, test: state.test,
-      runs: $('runs').value, variant: $('variant').value, effort: $('effort').value, requestMode: $('requestMode').value,
+      selectedPins: [...state.selectedPins],
+      model: $('model').value,
+      test: state.test,
+      variant: $('variant').value,
+      runs: $('runs').value,
+      effort: $('effort').value,
+      concurrency: $('concurrency').value,
+      stagger: $('stagger').value,
+      requestMode: $('requestMode').value,
+      customPrompt: $('custom-prompt').value,
     }));
-  } catch { /* localStorage may be unavailable in a sandboxed frame. */ }
+  } catch { /* sandboxed iframe may block localStorage */ }
 }
 
-async function api(path, options = {}) {
-  const headers = { 'x-codex-eval-token': token, ...(options.body ? { 'content-type': 'application/json' } : {}), ...(options.headers || {}) };
-  // Magpie web serves a page's local service under a path prefix. Keep API
-  // calls relative so they stay inside that prefix instead of hitting the
-  // Magpie server's own root.
-  const url = path.startsWith('./') || path.startsWith('../') ? path : `./${path.replace(/^\/+/, '')}`;
-  const response = await fetch(url, { ...options, headers });
-  let payload = null;
-  try { payload = await response.json(); } catch { /* non-JSON error */ }
-  if (!response.ok) throw new Error(payload?.error || `HTTP ${response.status}`);
-  return payload;
+function resolveTheme() {
+  if (state.themeMode === 'dark' || state.themeMode === 'light') return state.themeMode;
+  if (state.hostTheme === 'dark' || state.hostTheme === 'light') return state.hostTheme;
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
-function setStatus(key, tone = '', progress = '') {
-  state.statusKey = key;
-  state.statusTone = tone;
-  state.statusProgress = progress;
-  renderStatus();
+function applyTheme() {
+  document.documentElement.dataset.theme = resolveTheme();
+  const btn = $('theme-btn');
+  const icon = state.themeMode === 'dark' ? 'moon' : state.themeMode === 'light' ? 'sun' : 'auto';
+  btn.innerHTML = ICONS[icon];
+  const label = state.themeMode === 'dark' ? t('themeDark') : state.themeMode === 'light' ? t('themeLight') : t('themeAuto');
+  btn.title = label;
+  btn.setAttribute('aria-label', label);
 }
 
-function renderStatus() {
-  $('status').textContent = t(state.statusKey) + (state.statusProgress ? ` ${state.statusProgress}` : '');
-  $('status').dataset.tone = state.statusTone;
-}
-
-function formatBankDate(value) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value || '—';
-  return date.toISOString().slice(0, 10);
-}
-
-function scheduleFingerprintPoll() {
-  if (state.fingerprintPoll) return;
-  state.fingerprintPoll = setInterval(async () => {
-    try {
-      state.fingerprint = await api('/api/fingerprint');
-      renderFingerprintBank();
-      if (!state.fingerprint.checking && !state.fingerprintBusy) {
-        clearInterval(state.fingerprintPoll);
-        state.fingerprintPoll = null;
-      }
-    } catch {
-      clearInterval(state.fingerprintPoll);
-      state.fingerprintPoll = null;
-    }
-  }, 2000);
-}
-
-function renderFingerprintBank() {
-  const strip = $('fingerprint-bank');
-  if (!strip) return;
-  strip.hidden = state.test !== 'fingerprint';
-  const info = state.fingerprint;
-  $('bank-text').textContent = info
-    ? `${t('fingerprintBank')}\n${formatBankDate(info.built_at)} · ${t('bankModels', { count: info.model_count })}`
-    : t('fingerprintBank');
-  const checking = state.fingerprintBusy || Boolean(info?.checking);
-  $('bank-update').textContent = t(checking ? 'checkingBank' : 'updateBank');
-  $('bank-update').disabled = state.busy || checking;
-  $('bank-note').textContent = state.fingerprintNotice ? t(state.fingerprintNotice) : '';
-  $('bank-note').className = `bank-note${state.fingerprintNoticeTone === 'error' ? ' error' : ''}`;
-  if (checking) scheduleFingerprintPoll();
-}
-
-async function loadFingerprintInfo() {
-  try {
-    state.fingerprint = await api('/api/fingerprint');
-  } catch { /* The catalog request reports connectivity errors already. */ }
-  renderFingerprintBank();
-}
-
-async function updateFingerprintBank() {
-  if (state.fingerprintBusy || state.busy) return;
-  state.fingerprintBusy = true;
-  state.fingerprintNotice = '';
-  state.fingerprintNoticeTone = '';
-  renderFingerprintBank();
-  try {
-    const result = await api('/api/fingerprint/refresh', { method: 'POST' });
-    state.fingerprint = result.fingerprint;
-    state.fingerprintNotice = result.updated ? 'bankUpdated' : 'bankLatest';
-    state.fingerprintNoticeTone = 'ok';
-  } catch (error) {
-    state.fingerprintNotice = error.message;
-    state.fingerprintNoticeTone = 'error';
-  } finally {
-    state.fingerprintBusy = false;
-    renderFingerprintBank();
-  }
+function showToast(text, tone = '') {
+  const node = $('toast');
+  if (!text) { node.hidden = true; return; }
+  node.textContent = text;
+  node.dataset.tone = tone;
+  node.hidden = false;
+  clearTimeout(state.toastTimer);
+  state.toastTimer = setTimeout(() => { node.hidden = true; }, 2800);
 }
 
 function showNotice(text = '') {
-  $('notice').hidden = !text;
-  $('notice').textContent = text;
+  const node = $('notice');
+  node.hidden = !text;
+  node.textContent = text;
 }
 
-function clearPreview() {
-  if (state.previewUrl) {
-    URL.revokeObjectURL(state.previewUrl);
-    state.previewUrl = null;
+async function api(path, options = {}) {
+  const headers = {
+    'x-codex-eval-token': token,
+    ...(options.body ? { 'content-type': 'application/json' } : {}),
+    ...(options.headers || {}),
+  };
+  const url = path.startsWith('./') || path.startsWith('../') ? path : `./${path.replace(/^\/+/, '')}`;
+  const res = await fetch(url, { ...options, headers });
+  let payload = null;
+  try { payload = await res.json(); } catch { /* ignore non-JSON */ }
+  if (!res.ok) throw new Error(payload?.error || `HTTP ${res.status}`);
+  return payload;
+}
+
+function fmtSec(ms) {
+  if (!ms || ms < 0) return '0.0s';
+  return `${(ms / 1000).toFixed(1)}s`;
+}
+
+function fmtTime(ts) {
+  if (!ts) return '—';
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return '—';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function fmtDate(value) {
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '—';
+  return `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function fmtTokens(usage) {
+  const inp = usage?.inputTokens || 0;
+  const out = usage?.outputTokens || 0;
+  const rsn = usage?.reasoningTokens || 0;
+  const total = inp + out;
+  if (total === 0 && rsn === 0) return '0 tok';
+  return rsn > 0 ? `${total} tok · 思${rsn}` : `${total} tok`;
+}
+
+function testName(test) {
+  return t(test === 'candy' ? 'candy' : test === 'fingerprint' ? 'fingerprint' : test === 'custom' ? 'custom' : 'pelican');
+}
+
+function tagLabel(tag) {
+  if (tag === 'normal') return t('tagNormal');
+  if (tag === 'degraded') return t('tagDegraded');
+  if (tag === 'anomaly') return t('tagAnomaly');
+  if (tag === 'recheck') return t('tagRecheck');
+  return t('tagBtn');
+}
+
+function statusBadgeInfo(status) {
+  switch (status) {
+    case 'queued': return { label: t('statusQueued'), cls: '' };
+    case 'connecting': return { label: t('statusConnecting'), cls: 'accent' };
+    case 'reasoning': return { label: t('statusReasoning'), cls: 'accent' };
+    case 'output': return { label: t('statusOutput'), cls: 'accent' };
+    case 'running': return { label: t('statusRunning'), cls: 'accent' };
+    case 'completed': return { label: t('statusCompleted'), cls: 'good' };
+    case 'partial': return { label: t('statusPartial'), cls: 'warn' };
+    case 'failed': return { label: t('statusFailed'), cls: 'bad' };
+    case 'canceled': return { label: t('statusCanceled'), cls: 'warn' };
+    case 'skipped': return { label: t('statusSkipped'), cls: '' };
+    default: return { label: status || '—', cls: '' };
   }
-  const frame = $('preview');
-  frame.hidden = true;
-  frame.removeAttribute('src');
-  $('preview-wrap').hidden = true;
 }
 
-function setText(id, value) { $(id).textContent = value; }
-
-function selectedAccount() {
-  return state.accounts.find((account) => account.pin === $('account').value) || null;
+function previewDocHtml(rawHtml) {
+  const html = String(rawHtml || '').trim();
+  const baseStyle = '<style>html,body{margin:0;width:100%;height:100%;background:#ffffff;overflow:hidden}body>svg{display:block;width:100%;height:100%;object-fit:contain}</style>';
+  const headInject = `<meta charset="utf-8">${PREVIEW_CSP}${baseStyle}`;
+  if (/<head[^>]*>/i.test(html)) {
+    return html.replace(/<head[^>]*>/i, (m) => `${m}${headInject}`);
+  }
+  if (/<html[^>]*>/i.test(html)) {
+    return html.replace(/<html[^>]*>/i, (m) => `${m}<head>${headInject}</head>`);
+  }
+  return `<!doctype html><html><head>${headInject}</head><body>${html}</body></html>`;
 }
 
-function currentTest() { return state.test; }
-
-function syncControls() {
-  const busy = state.busy;
-  const account = selectedAccount();
-  $('account').disabled = busy || state.accounts.length === 0;
-  $('model').disabled = busy || !account || account.models.length === 0;
-  $('refresh').disabled = busy;
-  $('start').disabled = busy || !account || !$('model').value;
-  $('cancel').disabled = !busy;
-  $('runs').disabled = busy;
-  $('variant').disabled = busy;
-  $('effort').disabled = busy;
-  $('requestMode').disabled = busy;
-  $('bank-update').disabled = busy || state.fingerprintBusy || Boolean(state.fingerprint?.checking);
-  for (const tab of document.querySelectorAll('.tab')) tab.disabled = busy;
+async function fetchPreview(previewId) {
+  if (state.previewCache.has(previewId)) return state.previewCache.get(previewId);
+  const artwork = await api(`/api/preview/${encodeURIComponent(previewId)}`);
+  state.previewCache.set(previewId, artwork);
+  return artwork;
 }
 
-function setBusy(value) {
-  state.busy = value;
-  syncControls();
+function copyToClipboard(text, btn) {
+  const done = () => {
+    if (!btn) return showToast(t('copied'), 'ok');
+    const prev = btn.textContent;
+    btn.textContent = t('copied');
+    setTimeout(() => { btn.textContent = prev; }, 1200);
+  };
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(text).then(done).catch(() => showToast(t('copied'), 'ok'));
+  } else {
+    const ta = el('textarea', { style: 'position:fixed;opacity:0' });
+    ta.value = text;
+    document.body.append(ta);
+    ta.select();
+    try { document.execCommand('copy'); } catch { /* ignore */ }
+    ta.remove();
+    done();
+  }
 }
 
-function updateAccountMeta() {
-  const account = selectedAccount();
-  if (!account) { setText('account-meta', ''); return; }
-  const kind = account.kind === 'key' ? t('kindKey') : t('kindAccount');
-  const stateLabel = account.on ? t('accountOn') : t('accountOff');
-  setText('account-meta', t('accountMeta', { provider: account.providerName || account.provider, kind, state: stateLabel }));
+function downloadJson(filename, data) {
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = el('a', { href: url, download: filename });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function renderAccounts() {
-  const select = $('account');
-  const previous = select.value || loadPreferences().account || '';
-  select.replaceChildren();
-  if (state.accounts.length === 0) {
-    const option = new Option(t('noAccounts'), '');
-    option.disabled = true;
-    select.add(option);
-    updateAccountMeta();
-    renderModels();
+// -----------------------------------------------------------------------------
+// Static Chrome & i18n
+// -----------------------------------------------------------------------------
+
+function renderStaticChrome() {
+  document.documentElement.lang = state.language;
+  document.title = `${t('title')} · Magpie`;
+  $('language').value = state.language;
+  for (const node of document.querySelectorAll('[data-i18n]')) {
+    node.textContent = t(node.dataset.i18n);
+  }
+  for (const node of document.querySelectorAll('[data-i18n-placeholder]')) {
+    node.placeholder = t(node.dataset.i18nPlaceholder);
+  }
+  $('search-ico').innerHTML = ICONS.search;
+  $('history-search-ico').innerHTML = ICONS.search;
+  $('refresh').innerHTML = ICONS.refresh;
+  $('refresh').title = t('refreshCatalog');
+  $('bank-refresh-btn').innerHTML = ICONS.refresh;
+  $('bank-refresh-btn').title = t('bankUpdate');
+  $('modal-close').innerHTML = ICONS.x;
+  $('modal-prev').innerHTML = ICONS.arrowLeft;
+  $('modal-next').innerHTML = ICONS.arrowRight;
+  $('history-back').replaceChildren(iconEl('arrowLeft'), t('backToHistory'));
+  applyTheme();
+  renderFingerprintUI();
+  renderPresetChips();
+  renderProviderChips();
+  renderAccountList();
+  renderModels();
+  updateStartButton();
+  renderActivePill();
+  renderRunStrip();
+  if (state.view === 'workbench') renderWorkbenchStage(true);
+  else renderHistoryView();
+}
+
+function renderFingerprintUI() {
+  const info = state.fingerprint;
+  const checking = state.fingerprintBusy || Boolean(info?.checking);
+  const dot = document.querySelector('#bank-pill .bank-dot');
+  if (dot) dot.classList.toggle('checking', checking);
+  $('bank-pill-text').textContent = info
+    ? t('bankPill', { count: info.model_count, date: fmtDate(info.built_at) })
+    : '—';
+  $('bank-refresh-btn').disabled = checking;
+  $('fp-box-meta').textContent = info
+    ? `${info.model_count} models · ${fmtDate(info.built_at)} (${info.source || 'bundled'})`
+    : '—';
+  $('fp-update-btn').textContent = t(checking ? 'bankChecking' : 'bankUpdate');
+  $('fp-update-btn').disabled = checking;
+  const note = $('fp-box-note');
+  note.hidden = !state.fingerprintNote;
+  note.textContent = state.fingerprintNote;
+  note.className = `fp-note${state.fingerprintNoteErr ? ' error' : ''}`;
+}
+
+async function refreshFingerprintBank() {
+  if (state.fingerprintBusy) return;
+  state.fingerprintBusy = true;
+  state.fingerprintNote = '';
+  state.fingerprintNoteErr = false;
+  renderFingerprintUI();
+  try {
+    const res = await api('/api/fingerprint/refresh', { method: 'POST' });
+    state.fingerprint = res.fingerprint;
+    state.fingerprintNote = t(res.updated ? 'bankUpdated' : 'bankLatest');
+    showToast(state.fingerprintNote, 'ok');
+  } catch (err) {
+    state.fingerprintNote = err.message;
+    state.fingerprintNoteErr = true;
+    showToast(err.message, 'error');
+  } finally {
+    state.fingerprintBusy = false;
+    renderFingerprintUI();
+  }
+}
+
+function renderPresetChips() {
+  const wrap = $('preset-chips');
+  wrap.replaceChildren();
+  for (const preset of state.customPresets) {
+    const label = preset.label?.[state.language] || preset.label?.en || preset.id;
+    wrap.append(el('button', {
+      type: 'button',
+      class: 'preset-chip',
+      text: label,
+      onclick: () => {
+        $('custom-prompt').value = preset.prompt;
+        savePrefs();
+      },
+    }));
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Left Rail: Multi-account picker + Model coverage
+// -----------------------------------------------------------------------------
+
+function filteredAccounts() {
+  const q = state.accountSearch.trim().toLowerCase();
+  return state.accounts.filter((acct) => {
+    if (state.providerFilter !== 'all' && acct.provider !== state.providerFilter) return false;
+    if (!q) return true;
+    return [acct.label, acct.user, acct.pin, acct.providerName, acct.plan].filter(Boolean).join(' ').toLowerCase().includes(q);
+  });
+}
+
+function renderProviderChips() {
+  const wrap = $('provider-chips');
+  wrap.replaceChildren();
+  const seen = new Map();
+  for (const acct of state.accounts) {
+    if (!seen.has(acct.provider)) seen.set(acct.provider, acct.providerName || acct.provider);
+  }
+  if (seen.size <= 1) {
+    wrap.hidden = true;
     return;
   }
-  const groups = new Map();
-  for (const account of state.accounts) {
-    const key = account.provider;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(account);
+  wrap.hidden = false;
+  wrap.append(el('button', {
+    type: 'button',
+    class: `chip${state.providerFilter === 'all' ? ' active' : ''}`,
+    text: `${t('allProviders')} (${state.accounts.length})`,
+    onclick: () => { state.providerFilter = 'all'; renderProviderChips(); renderAccountList(); },
+  }));
+  for (const [provider, name] of seen) {
+    const count = state.accounts.filter((a) => a.provider === provider).length;
+    wrap.append(el('button', {
+      type: 'button',
+      class: `chip${state.providerFilter === provider ? ' active' : ''}`,
+      text: `${name} (${count})`,
+      onclick: () => { state.providerFilter = provider; renderProviderChips(); renderAccountList(); },
+    }));
   }
-  for (const [provider, rows] of groups) {
-    const group = document.createElement('optgroup');
-    group.label = rows[0].providerName || provider;
-    rows.sort((a, b) => a.label.localeCompare(b.label));
-    for (const account of rows) {
-      const kind = account.kind === 'key' ? t('kindKey') : t('kindAccount');
-      const suffix = account.on ? '' : ` · ${t('accountOff')}`;
-      group.append(new Option(`${account.label} · ${kind}${suffix}`, account.pin));
-    }
-    select.append(group);
+}
+
+function renderAccountList() {
+  const list = $('account-list');
+  list.replaceChildren();
+  const rows = filteredAccounts();
+  $('selected-count').textContent = t('selectedCount', { n: state.selectedPins.size, total: state.accounts.length });
+
+  if (state.accounts.length === 0) {
+    list.append(el('div', { class: 'muted-xs', style: 'padding: 12px 4px', text: t('noAccounts') }));
+    return;
   }
-  const preferred = state.accounts.find((account) => account.pin === previous);
-  const chosen = preferred || state.accounts.find((account) => account.on) || state.accounts[0];
-  select.value = chosen.pin;
-  updateAccountMeta();
-  renderModels();
+  if (rows.length === 0) {
+    list.append(el('div', { class: 'muted-xs', style: 'padding: 12px 4px', text: t('noMatchedAccounts') }));
+    return;
+  }
+
+  const sorted = [...rows].sort((a, b) => {
+    if (a.provider !== b.provider) return a.provider.localeCompare(b.provider);
+    if (a.on !== b.on) return a.on ? -1 : 1;
+    return a.label.localeCompare(b.label);
+  });
+
+  for (const acct of sorted) {
+    const checked = state.selectedPins.has(acct.pin);
+    const w5h = acct.quota?.w5h;
+    const rem = w5h?.remaining;
+    const isEmpty = typeof rem === 'number' && rem <= 0;
+    const isLow = typeof rem === 'number' && rem > 0 && rem <= 15;
+
+    const quotaNode = typeof rem === 'number'
+      ? el('div', { class: 'acct-quota', title: w5h?.resetsAt ? `5h resets ${fmtTime(Date.parse(w5h.resetsAt))}` : '' },
+          el('span', { class: `acct-quota-text${isEmpty ? ' empty' : isLow ? ' low' : ''}`, text: `${Math.round(rem)}%` }),
+          el('div', { class: 'quota-bar' },
+            el('i', { class: isEmpty ? 'empty' : isLow ? 'low' : '', style: `width:${Math.max(0, Math.min(100, rem))}%` }),
+          ),
+        )
+      : el('div', { class: 'acct-quota' }, el('span', { class: 'muted-xs mono', text: '—' }));
+
+    const row = el('label', {
+      class: `acct-row${checked ? ' selected' : ''}${(!acct.on || isEmpty) ? ' dim' : ''}`,
+    },
+      el('input', {
+        type: 'checkbox',
+        checked,
+        onchange: (e) => {
+          if (e.target.checked) state.selectedPins.add(acct.pin);
+          else state.selectedPins.delete(acct.pin);
+          row.classList.toggle('selected', e.target.checked);
+          $('selected-count').textContent = t('selectedCount', { n: state.selectedPins.size, total: state.accounts.length });
+          renderModels();
+          updateStartButton();
+          savePrefs();
+        },
+      }),
+      el('div', { class: 'acct-info' },
+        el('div', { class: 'acct-name', title: acct.pin, text: acct.label }),
+        el('div', { class: 'acct-sub' },
+          el('span', { class: `state-dot ${acct.on ? 'on' : 'off'}` }),
+          el('span', { text: acct.on ? t('accountOn') : t('accountOff') }),
+          acct.plan ? el('span', { class: 'mini-tag', text: acct.plan }) : el('span', { class: 'mini-tag', text: acct.kind === 'key' ? t('kindKey') : t('kindAccount') }),
+          isEmpty ? el('span', { style: 'color:var(--bad);font-weight:600', text: t('quotaEmpty') }) : null,
+        ),
+      ),
+      quotaNode,
+    );
+    list.append(row);
+  }
 }
 
 function renderModels() {
-  const account = selectedAccount();
   const select = $('model');
-  const previous = select.value || loadPreferences().model || '';
-  select.replaceChildren();
-  if (!account) {
-    select.add(new Option('—', ''));
-    setText('model-hint', '');
-    syncControls();
-    return;
-  }
-  const catalog = new Map(state.models.map((model) => [model.id, model]));
-  const available = account.models || [];
-  if (available.length === 0) {
-    select.add(new Option('—', ''));
-    setText('model-hint', t('noModels'));
-    syncControls();
-    return;
-  }
-  for (const id of available) {
-    const meta = catalog.get(id);
-    const label = meta && meta.name && meta.name !== id ? `${meta.name} (${id})` : id;
-    select.add(new Option(label, id));
-  }
-  if (available.includes(previous)) select.value = previous;
-  else select.selectedIndex = 0;
-  setText('model-hint', '');
-  syncControls();
-}
-
-function testLabels(test) {
-  if (test === 'fingerprint') return { chart: 'candidateProbabilities', metric: 'attribution', sample: 'validSamples' };
-  if (test === 'pelican') return { chart: 'generatedArtwork', metric: 'artworkLabel', sample: 'testModel' };
-  return { chart: 'answerBreakdown', metric: 'accuracy', sample: 'validAnswers' };
-}
-
-function updateTestOptions() {
-  for (const tab of document.querySelectorAll('.tab')) {
-    const active = tab.dataset.test === state.test;
-    tab.classList.toggle('active', active);
-    tab.setAttribute('aria-pressed', String(active));
-  }
-  $('runs-field').hidden = state.test !== 'candy';
-  $('variant-field').hidden = state.test !== 'pelican';
-  $('effort-field').hidden = state.test === 'fingerprint';
-  renderFingerprintBank();
-}
-
-function renderBlank() {
-  clearPreview();
-  showNotice('');
-  setText('verdict', '—');
-  setText('metric', '—');
-  setText('sample', '—');
-  const labels = testLabels(state.test);
-  setText('metric-label', t(labels.metric));
-  setText('sample-label', t(labels.sample));
-  setText('chart-title', t(labels.chart));
-  $('chart').hidden = true;
-  $('chart').replaceChildren();
-  $('axis').hidden = true;
-  $('empty').hidden = false;
-  $('empty').querySelector('span').textContent = t('waitingChart');
-  $('notes').hidden = true;
-  $('route').hidden = true;
-  $('details').hidden = true;
-  $('raw').replaceChildren();
-}
-
-function renderChart(items) {
-  const chart = $('chart');
-  chart.replaceChildren();
-  for (const item of items) {
-    const row = document.createElement('div');
-    row.className = 'chart-row';
-    const label = document.createElement('span');
-    label.className = 'bar-label';
-    label.textContent = item.label;
-    const track = document.createElement('div');
-    track.className = 'bar-track';
-    const fill = document.createElement('div');
-    fill.className = 'bar';
-    fill.style.width = `${Math.min(100, Math.max(0, item.fraction * 100))}%`;
-    track.append(fill);
-    const value = document.createElement('span');
-    value.className = 'bar-value';
-    value.textContent = item.value;
-    row.append(label, track, value);
-    chart.append(row);
-  }
-  const hasBars = items.length > 0;
-  chart.hidden = !hasBars;
-  $('axis').hidden = !hasBars;
-  $('empty').hidden = hasBars;
-}
-
-function setEmptyMessage(key) {
-  $('empty').hidden = false;
-  $('empty').querySelector('span').textContent = t(key);
-}
-
-function formatUsage(usage) {
-  return t('usage', { input: usage?.inputTokens || 0, output: usage?.outputTokens || 0, reasoning: usage?.reasoningTokens || 0 });
-}
-
-function formatDuration(ms, attempts) {
-  return t('duration', { seconds: ((ms || 0) / 1000).toFixed(1), attempts: attempts || 0 });
-}
-
-function routeText(route) {
-  if (!route || (!route.provider && !route.model)) return '';
-  return t('route', { provider: route.provider || '—', model: route.model || '—' });
-}
-
-function rawItem({ head, badge, badgeClass, body, meta }) {
-  const item = document.createElement('div');
-  item.className = 'raw-item';
-  const header = document.createElement('div');
-  header.className = 'raw-head';
-  if (badge) {
-    const mark = document.createElement('span');
-    mark.className = `badge ${badgeClass || ''}`;
-    mark.textContent = badge;
-    header.append(mark);
-  }
-  const title = document.createElement('span');
-  title.textContent = head;
-  header.append(title);
-  item.append(header);
-  if (body) {
-    const pre = document.createElement('pre');
-    pre.textContent = body;
-    item.append(pre);
-  }
-  if (meta) {
-    const footer = document.createElement('div');
-    footer.className = 'raw-meta';
-    footer.textContent = meta;
-    item.append(footer);
-  }
-  return item;
-}
-
-function setDetails(items) {
-  const raw = $('raw');
-  raw.replaceChildren(...items);
-  $('details').hidden = items.length === 0;
-}
-
-function renderCandy(result, job) {
-  const headline = result.graded > 0 ? t('correctOfValid', { correct: result.correct, graded: result.graded }) : t('noValidAnswers');
-  setText('verdict', headline);
-  setText('metric-label', t('accuracy'));
-  setText('metric', result.accuracy == null ? '—' : `${Math.round(result.accuracy * 100)}%`);
-  setText('sample-label', t('validAnswers'));
-  setText('sample', `${result.graded} / ${result.planned}`);
-  setText('chart-title', t('answerBreakdown'));
-  const total = result.finished || result.planned || 1;
-  const bars = (result.finished || 0) === 0 ? [] : [
-    { label: t('statusCorrect'), value: String(result.correct || 0), fraction: (result.correct || 0) / total },
-    { label: t('statusWrong'), value: String(result.wrong || 0), fraction: (result.wrong || 0) / total },
-    { label: t('statusFailed'), value: String(result.failed || 0), fraction: (result.failed || 0) / total },
-  ];
-  renderChart(bars);
-  if (bars.length === 0) setEmptyMessage('noChart');
-  $('notes').hidden = true;
-  const route = (result.records || []).find((record) => record.route?.provider || record.route?.model)?.route || {};
-  const routeLine = routeText(route);
-  $('route').hidden = !routeLine;
-  $('route').textContent = routeLine;
-  const items = (result.records || []).map((record) => {
-    const statusKey = record.status === 'correct' ? 'statusCorrect' : record.status === 'wrong' ? 'statusWrong' : record.status === 'canceled' ? 'statusCanceled' : record.status === 'running' ? 'statusRunning' : 'statusFailed';
-    const meta = [record.attempts ? t('fpAttempts', { n: record.attempts }) : '', record.durationMs ? formatDuration(record.durationMs, record.attempts) : '', formatUsage(record.usage), routeText(record.route)].filter(Boolean).join(' · ');
-    return rawItem({ head: t('round', { n: record.round }), badge: t(statusKey), badgeClass: record.status, body: record.answer || record.error || '', meta });
-  });
-  setDetails(items);
-}
-
-function renderFingerprint(result) {
-  const attribution = result.attribution;
-  const code = result.verdict?.code || 'no_samples';
-  const headlineKey = code === 'match' ? 'fpMatch' : code === 'differs' ? 'fpDiffers' : code === 'partial' ? 'fpPartial' : code === 'not_model' ? 'fpNotModel' : 'fpNoSamples';
-  setText('verdict', t(headlineKey));
-  setText('metric-label', t('attribution'));
-  setText('metric', attribution?.probability == null ? '—' : `${(attribution.probability * 100).toFixed(1)}%`);
-  setText('sample-label', t('validSamples'));
-  setText('sample', `${attribution?.used_outputs ?? 0} / 3`);
-  setText('chart-title', t('candidateProbabilities'));
-  const candidates = attribution?.results || [];
-  const bars = candidates.filter((candidate) => candidate.probability != null).slice(0, 4).map((candidate) => ({
-    label: candidate.display_name || candidate.model, value: `${(candidate.probability * 100).toFixed(1)}%`, fraction: candidate.probability,
-  }));
-  renderChart(bars);
-  if (bars.length === 0) setEmptyMessage(attribution ? 'noChartPartial' : 'noChart');
-  const notes = [];
-  if (attribution) {
-    notes.push(t('fpClosest', { model: attribution.prediction_name || attribution.prediction || '—' }));
-    notes.push(t('fpFamily', { family: attribution.family_prediction_name || '—' }));
-    notes.push(t('fpUsed', { used: attribution.used_outputs, total: 3 }));
-  }
-  $('notes').hidden = notes.length === 0;
-  $('notes').textContent = notes.join('\n');
-  const route = (result.samples || []).find((sample) => sample.route?.provider || sample.route?.model)?.route || {};
-  const routeLine = routeText(route);
-  $('route').hidden = !routeLine;
-  $('route').textContent = routeLine;
-  const items = (result.samples || []).map((sample) => {
-    const badge = sample.valid ? t('statusCorrect') : sample.error ? t('statusFailed') : t('statusWrong');
-    const meta = [t('fpParsed', { count: sample.parsed || 0 }), t('fpAttempts', { n: sample.attempts || 0 }), formatDuration(sample.durationMs, sample.attempts), formatUsage(sample.usage), routeText(sample.route)].filter(Boolean).join(' · ');
-    return rawItem({ head: t('fpSample', { n: sample.index + 1 }), badge, badgeClass: sample.valid ? 'valid' : sample.error ? 'failed' : 'wrong', body: sample.text || sample.error || '', meta });
-  });
-  setDetails(items);
-}
-
-async function renderPelican(result, job) {
-  const failed = Boolean(result.error);
-  setText('verdict', t(failed ? 'pelicanFailed' : 'pelicanGenerated'));
-  setText('metric-label', t('artworkLabel'));
-  setText('sample-label', t('testModel'));
-  setText('sample', job.model || '—');
-  const label = result.label?.[state.language] || result.label?.en || result.variant || '';
-  setText('metric', label || '—');
-  setText('chart-title', t('generatedArtwork'));
-  $('chart').hidden = true;
-  $('axis').hidden = true;
-  $('empty').hidden = true;
-  $('notes').hidden = !failed;
-  $('notes').textContent = failed ? result.error : '';
-  const routeLine = routeText(result.route);
-  $('route').hidden = !routeLine;
-  $('route').textContent = routeLine;
-  clearPreview();
-  if (!failed && job.previewId) {
-    try {
-      const preview = await api(`/api/preview/${encodeURIComponent(job.previewId)}`);
-      const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">`;
-      const documentText = `<!doctype html><meta charset="utf-8">${csp}<style>html,body{margin:0}body{pointer-events:none}</style>${preview.html}`;
-      const frame = $('preview');
-      frame.title = t('previewTitle');
-      frame.src = `data:text/html;charset=utf-8,${encodeURIComponent(documentText)}`;
-      frame.hidden = false;
-      $('preview-wrap').hidden = false;
-    } catch (error) {
-      $('notes').hidden = false;
-      $('notes').textContent = `${t('pelicanPreviewError')}：${error.message}`;
+  const prev = select.value || loadPrefs().model || '';
+  const selectedAccounts = state.accounts.filter((a) => state.selectedPins.has(a.pin));
+  const pool = selectedAccounts.length > 0 ? selectedAccounts : state.accounts;
+  const counts = new Map();
+  for (const acct of pool) {
+    for (const id of acct.models || []) {
+      counts.set(id, (counts.get(id) || 0) + 1);
     }
   }
-  const items = [rawItem({
-    head: t('rawAnswer'), badge: failed ? t('pelicanFailed') : t('pelicanGenerated'), badgeClass: failed ? 'failed' : 'correct',
-    body: result.answer || result.error || '', meta: [formatDuration(result.durationMs, result.attempts), formatUsage(result.usage), routeText(result.route)].filter(Boolean).join(' · '),
-  })];
-  setDetails(items);
-}
+  const catalog = new Map(state.models.map((m) => [m.id, m]));
+  const ids = [...counts.keys()].sort((a, b) => {
+    const ca = counts.get(a);
+    const cb = counts.get(b);
+    if (ca !== cb) return cb - ca;
+    return a.localeCompare(b);
+  });
 
-function renderResult(result, job) {
-  if (result.kind === 'candy') renderCandy(result, job);
-  else if (result.kind === 'fingerprint') renderFingerprint(result, job);
-  else if (result.kind === 'pelican') void renderPelican(result, job);
-}
-
-function renderProgress(job) {
-  const progress = job.progress || { completed: 0, total: 0 };
-  if (job.test === 'fingerprint') {
-    const items = (job.samples || []).map((sample) => rawItem({
-      head: t('fpSample', { n: sample.index + 1 }), badge: sample.valid ? t('statusCorrect') : sample.error ? t('statusFailed') : t('statusRunning'),
-      badgeClass: sample.valid ? 'valid' : sample.error ? 'failed' : 'running', body: sample.text || sample.error || '', meta: formatUsage(sample.usage),
-    }));
-    setDetails(items);
-  } else if (job.test === 'candy') {
-    const items = (job.records || []).map((record) => rawItem({
-      head: t('round', { n: record.round }), badge: t(record.status === 'correct' ? 'statusCorrect' : record.status === 'wrong' ? 'statusWrong' : record.status === 'running' ? 'statusRunning' : 'statusFailed'),
-      badgeClass: record.status, body: record.answer || record.error || '', meta: formatUsage(record.usage),
-    }));
-    setDetails(items);
-  }
-}
-
-function renderJob(job) {
-  state.job = job;
-  if (!job) return;
-  if (job.running) {
-    const progress = job.progress || { completed: 0, total: 0 };
-    setStatus('running', 'running', progress.total ? `${progress.completed}/${progress.total}` : '');
-    if (!job.result) renderProgress(job);
+  select.replaceChildren();
+  if (ids.length === 0) {
+    select.add(new Option(t('noModels'), ''));
+    $('model-coverage').textContent = '';
+    updateStartButton();
     return;
   }
-  if (job.result) {
-    showNotice('');
-    renderResult(job.result, job);
+  for (const id of ids) {
+    const meta = catalog.get(id);
+    const count = counts.get(id);
+    const prefix = selectedAccounts.length > 1 && count < selectedAccounts.length ? `[${count}/${selectedAccounts.length}] ` : '';
+    const label = meta && meta.name && meta.name !== id ? `${prefix}${meta.name} (${id})` : `${prefix}${id}`;
+    select.add(new Option(label, id));
   }
-  if (job.error) {
-    showNotice(`${t('testFailed')}：${job.error}`);
-    setStatus('failed', 'error');
-    if (!job.result) setText('verdict', t('failed'));
-  } else if (job.canceled) {
-    setStatus('canceled');
-    if (!job.result) setText('verdict', t('canceled'));
-  } else if (job.result) {
-    const failed = (job.result.kind === 'pelican' && job.result.error) ||
-      (job.result.kind === 'fingerprint' && !job.result.attribution) ||
-      (job.result.kind === 'candy' && job.result.graded === 0 && job.result.finished > 0);
-    setStatus(failed ? 'failed' : 'completed', failed ? 'error' : 'done');
-  } else {
-    setStatus('ready');
+  if (ids.includes(prev)) select.value = prev;
+  else select.selectedIndex = 0;
+
+  const updateCov = () => {
+    const chosen = select.value;
+    if (!chosen || selectedAccounts.length <= 1) {
+      $('model-coverage').textContent = '';
+      return;
+    }
+    const ok = selectedAccounts.filter((a) => (a.models || []).includes(chosen)).length;
+    $('model-coverage').textContent = t('modelCoverage', { ok, total: selectedAccounts.length });
+  };
+  select.onchange = () => { updateCov(); updateStartButton(); savePrefs(); };
+  updateCov();
+  updateStartButton();
+}
+
+function updateStartButton() {
+  const n = state.selectedPins.size;
+  const model = $('model').value;
+  const btn = $('start');
+  btn.disabled = n === 0 || !model;
+  btn.replaceChildren(iconEl('play'), n > 0 ? t('startBtn', { n }) : t('startBtnEmpty'));
+}
+
+function chooseTest(test) {
+  state.test = test;
+  for (const btn of document.querySelectorAll('.seg-btn')) {
+    btn.classList.toggle('active', btn.dataset.test === test);
+  }
+  $('variant-field').hidden = test !== 'pelican';
+  $('runs-field').hidden = test !== 'candy';
+  $('fp-field').hidden = test !== 'fingerprint';
+  $('custom-field').hidden = test !== 'custom';
+  $('effort-field').hidden = test === 'fingerprint';
+  savePrefs();
+}
+
+// -----------------------------------------------------------------------------
+// Live Runs & Comparison Cards
+// -----------------------------------------------------------------------------
+
+function sortedRuns() {
+  return [...state.runs.values()].sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0));
+}
+
+function activeRunsCount() {
+  let n = 0;
+  for (const r of state.runs.values()) if (r.running) n++;
+  return n;
+}
+
+function renderActivePill() {
+  const n = activeRunsCount();
+  const pill = $('active-pill');
+  if (n === 0) {
+    pill.hidden = true;
+    stopTicker();
+    return;
+  }
+  pill.hidden = false;
+  pill.replaceChildren(el('span', { class: 'pulse-dot' }), t('activeRuns', { n }));
+  startTicker();
+}
+
+function startTicker() {
+  if (state.tickTimer) return;
+  state.tickTimer = setInterval(() => {
+    const now = Date.now();
+    for (const node of document.querySelectorAll('[data-timer-start]')) {
+      const start = Number(node.dataset.timerStart);
+      if (start > 0) node.textContent = fmtSec(now - start);
+    }
+  }, 200);
+}
+
+function stopTicker() {
+  if (state.tickTimer) { clearInterval(state.tickTimer); state.tickTimer = null; }
+}
+
+function renderRunStrip() {
+  const strip = $('run-strip');
+  const runs = sortedRuns();
+  if (runs.length === 0) { strip.hidden = true; return; }
+  strip.hidden = false;
+  strip.replaceChildren();
+  for (const run of runs.slice(0, 12)) {
+    const isActive = run.id === state.activeRunId;
+    const dot = run.running
+      ? el('span', { class: 'pulse-dot' })
+      : el('span', { class: `state-dot ${run.status === 'completed' ? 'on' : 'off'}`, style: run.status === 'failed' ? 'background:var(--bad)' : run.status === 'partial' || run.status === 'canceled' ? 'background:var(--warn)' : '' });
+    const pill = el('button', {
+      type: 'button',
+      class: `run-pill${isActive ? ' active' : ''}`,
+      onclick: () => {
+        state.activeRunId = run.id;
+        renderRunStrip();
+        renderWorkbenchStage(true);
+      },
+    },
+      dot,
+      el('span', { text: testName(run.test) }),
+      el('span', { class: 'mono', text: `${run.progress?.completed ?? 0}/${run.progress?.total ?? run.items?.length ?? 0}` }),
+    );
+    strip.append(pill);
   }
 }
 
+function routeIconNode(item) {
+  const check = item.routeCheck || 'unverified';
+  if (check === 'verified') return el('span', { class: 'route-mark verified', title: t('routeVerified') }, iconEl('shieldCheck'));
+  if (check === 'violation') return el('span', { class: 'route-mark violation', title: t('routeViolation') }, iconEl('alert'));
+  if (check === 'partial') return el('span', { class: 'route-mark partial', title: t('routePartial') }, iconEl('alert'));
+  return null;
+}
+
+function buildLivePane(item, run) {
+  const live = item.live || {};
+  const phase = item.status === 'queued' ? 'queued' : (live.phase || 'connecting');
+  const badge = statusBadgeInfo(phase);
+  const phaseText = phase === 'reasoning' ? t('phaseThinking') : phase === 'output' ? t('phaseStreaming') : phase === 'queued' ? t('statusQueued') : t('phaseWaiting');
+  const stepText = run.test === 'candy'
+    ? t('stepRound', { cur: live.currentStep || 1, total: live.totalSteps || run.runs || 1 })
+    : run.test === 'fingerprint'
+      ? t('stepSample', { cur: live.currentStep || 1, total: 3 })
+      : '';
+  const hasProgress = (item.progress?.total || 0) > 1;
+  const pct = hasProgress ? Math.min(100, Math.round(((item.progress?.completed || 0) / item.progress.total) * 100)) : 0;
+
+  const streamText = live.streamPreview || '';
+  const streamBox = el('div', {
+    class: `stream-box${streamText ? '' : ' empty-stream'}`,
+    dataset: { streamItem: item.itemId },
+    text: streamText || phaseText,
+  });
+
+  const charsEl = (live.reasoningChars || live.outputChars)
+    ? el('div', { class: 'muted-xs mono', dataset: { liveChars: item.itemId }, text: `think ${live.reasoningChars || 0} ch · out ${live.outputChars || 0} ch` })
+    : el('div', { class: 'muted-xs mono', dataset: { liveChars: item.itemId }, text: '' });
+
+  return el('div', { class: 'live-pane' },
+    el('div', { class: 'live-meta' },
+      el('span', { class: 'live-phase', dataset: { livePhase: item.itemId } },
+        item.status === 'running' ? el('span', { class: 'pulse-dot' }) : null,
+        badge.label,
+        stepText ? el('span', { class: 'muted-xs mono', text: `· ${stepText}` }) : null,
+        (live.attempt || 1) > 1 ? el('span', { class: 'badge warn', text: t('attemptBadge', { n: live.attempt }) }) : null,
+      ),
+      el('span', { class: 'mono muted-xs' },
+        el('span', { dataset: { liveTtft: item.itemId }, text: live.ttftMs != null ? `${t('ttftLabel', { s: (live.ttftMs / 1000).toFixed(1) })} · ` : '' }),
+        item.startedAt ? el('span', { dataset: { timerStart: String(item.startedAt) }, text: fmtSec(Date.now() - item.startedAt) }) : '—',
+      ),
+    ),
+    el('div', { class: 'step-track' },
+      el('div', {
+        class: `step-fill${hasProgress && pct > 0 ? '' : item.status === 'running' ? ' indeterminate' : ''}`,
+        dataset: { liveBar: item.itemId },
+        style: hasProgress && pct > 0 ? `width:${pct}%` : item.status === 'queued' ? 'width:0%' : undefined,
+      }),
+    ),
+    streamBox,
+    charsEl,
+  );
+}
+
+function buildPelicanPreviewNode(item, run) {
+  const wrap = el('div', { class: 'pelican-frame-wrap' });
+  const frame = el('iframe', { sandbox: '', title: `${item.account.label} Pelican` });
+  wrap.append(frame);
+  if (item.previewId) {
+    fetchPreview(item.previewId).then((art) => {
+      frame.srcdoc = previewDocHtml(art.html);
+    }).catch(() => {
+      wrap.replaceChildren(el('div', { class: 'muted-xs', style: 'padding:20px;text-align:center', text: t('pelicanEmpty') }));
+    });
+  }
+  const actions = el('div', { class: 'card-inline-actions' },
+    el('div', { class: 'card-inline-actions-group' },
+      el('button', {
+        type: 'button', class: 'btn-ghost xs',
+        onclick: () => openPelicanModal(run, item.itemId, 'preview'),
+      }, iconEl('expand'), t('pelicanZoom')),
+      el('button', {
+        type: 'button', class: 'btn-ghost xs',
+        onclick: () => openPelicanModal(run, item.itemId, 'code'),
+      }, iconEl('code'), t('pelicanCode')),
+    ),
+    item.hasScript ? el('span', { class: 'badge warn', text: t('pelicanScriptNote') }) : null,
+  );
+  return el('div', { style: 'display:flex;flex-direction:column;gap:8px;flex:1' }, wrap, actions);
+}
+
+function buildFinishedBody(item, run) {
+  if (item.status === 'skipped') {
+    return el('div', { class: 'muted-xs', style: 'padding:16px 0', text: item.error || t('statusSkipped') });
+  }
+  if (item.status === 'canceled' && !item.result) {
+    return el('div', { class: 'muted-xs', style: 'padding:16px 0', text: t('statusCanceled') });
+  }
+  if (item.error && !item.result) {
+    return el('div', { class: 'error-box', text: item.error });
+  }
+  const r = item.result;
+  if (!r) return el('div', { class: 'muted-xs', text: '—' });
+
+  if (r.kind === 'pelican') {
+    if (r.error || !item.previewId) return el('div', { class: 'error-box', text: r.error || t('pelicanEmpty') });
+    return buildPelicanPreviewNode(item, run);
+  }
+
+  if (r.kind === 'candy') {
+    const pct = r.accuracy == null ? '—' : `${Math.round(r.accuracy * 100)}%`;
+    const cls = r.graded === 0 ? 'bad' : r.correct === r.graded ? 'good' : r.correct > 0 ? 'warn' : 'bad';
+    const rounds = el('div', { class: 'round-pills' },
+      ...(r.records || []).map((rec) => el('span', {
+        class: `round-pill ${rec.status}`,
+        title: rec.error || rec.answer?.slice(0, 140) || '',
+        text: `#${rec.round} ${rec.status === 'correct' ? '✓' : rec.status === 'wrong' ? '✗' : rec.status === 'canceled' ? '−' : '!'}`,
+      })),
+    );
+    const firstAns = (r.records || []).find((rec) => rec.answer)?.answer || '';
+    return el('div', { style: 'display:flex;flex-direction:column;gap:8px;flex:1' },
+      el('div', { class: 'verdict-row' },
+        el('span', { class: `badge ${cls}`, text: r.graded > 0 ? t('candyCorrect', { c: r.correct, g: r.graded }) : t('candyNone') }),
+        el('span', { class: `mono`, style: `font-weight:700;font-size:15px;color:var(--${cls})`, text: pct }),
+      ),
+      rounds,
+      firstAns ? el('div', { class: 'output-box', style: 'min-height:60px;max-height:110px;font-size:11.5px', text: firstAns }) : null,
+      el('div', { class: 'card-inline-actions' },
+        el('button', {
+          type: 'button', class: 'btn-ghost xs',
+          onclick: () => openRawModal(item, run),
+        }, iconEl('code'), t('viewDetails')),
+      ),
+    );
+  }
+
+  if (r.kind === 'fingerprint') {
+    const attr = r.attribution;
+    const code = r.verdict?.code || 'no_samples';
+    const badgeCls = code === 'match' ? 'good' : code === 'differs' ? 'bad' : code === 'partial' || code === 'not_model' ? 'warn' : 'bad';
+    const badgeKey = code === 'match' ? 'fpMatch' : code === 'differs' ? 'fpDiffers' : code === 'partial' ? 'fpPartial' : code === 'not_model' ? 'fpNotModel' : 'fpNoSamples';
+    const top4 = (attr?.results || []).filter((c) => c.probability != null).slice(0, 4);
+    const bars = top4.length > 0
+      ? el('div', { class: 'mini-bars' }, ...top4.map((c, idx) => el('div', { class: 'mini-bar-row' },
+          el('span', { class: 'mini-bar-name', title: c.model, text: c.display_name || c.model }),
+          el('div', { class: 'mini-bar-track' },
+            el('div', { class: `mini-bar-fill${idx === 0 ? (code === 'match' ? ' good' : code === 'differs' ? ' bad' : '') : ''}`, style: `width:${Math.max(1, Math.min(100, c.probability * 100))}%` }),
+          ),
+          el('span', { class: 'mini-bar-val', text: `${(c.probability * 100).toFixed(1)}%` }),
+        )))
+      : (item.error ? el('div', { class: 'error-box', text: item.error }) : null);
+    return el('div', { style: 'display:flex;flex-direction:column;gap:8px;flex:1' },
+      el('div', { class: 'verdict-row' },
+        el('span', { class: `badge ${badgeCls}`, text: t(badgeKey) }),
+        el('span', { class: 'mono muted-xs', text: t('fpSamples', { u: attr?.used_outputs ?? 0 }) }),
+      ),
+      attr?.prediction_name ? el('div', { class: 'fp-top-label' },
+        `${t('fpClosest')}: `, el('strong', { text: attr.prediction_name }),
+        attr.family_prediction_name ? el('span', { class: 'muted-xs', text: ` · ${attr.family_prediction_name}` }) : null,
+      ) : null,
+      bars,
+      el('div', { class: 'card-inline-actions' },
+        el('button', {
+          type: 'button', class: 'btn-ghost xs',
+          onclick: () => openRawModal(item, run),
+        }, iconEl('code'), t('viewDetails')),
+      ),
+    );
+  }
+
+  // Custom prompt
+  if (r.error) return el('div', { class: 'error-box', text: r.error });
+  return el('div', { style: 'display:flex;flex-direction:column;gap:8px;flex:1' },
+    el('div', { class: 'output-box', text: r.answer || '' }),
+    el('div', { class: 'card-inline-actions' },
+      el('div', { class: 'card-inline-actions-group' },
+        el('button', {
+          type: 'button', class: 'btn-ghost xs',
+          onclick: (e) => copyToClipboard(r.answer || '', e.currentTarget),
+        }, iconEl('copy'), t('copyText')),
+        el('button', {
+          type: 'button', class: 'btn-ghost xs',
+          onclick: () => openRawModal(item, run),
+        }, iconEl('code'), t('viewDetails')),
+      ),
+    ),
+  );
+}
+
+function buildTagControl(item, run) {
+  const key = `${run.id}:${item.itemId}`;
+  const wrap = el('div', { class: 'tag-wrap' });
+  const btn = el('button', {
+    type: 'button',
+    class: `tag-btn${item.tag ? ' has-tag' : ''}`,
+    dataset: { tag: item.tag || '' },
+    title: t('tagBtn'),
+    onclick: (e) => {
+      e.stopPropagation();
+      state.openTagMenuKey = state.openTagMenuKey === key ? null : key;
+      document.querySelectorAll('.tag-menu').forEach((m) => m.remove());
+      document.querySelectorAll('.eval-card.menu-open').forEach((c) => c.classList.remove('menu-open'));
+      if (state.openTagMenuKey === key) {
+        wrap.append(renderTagMenu(item, run));
+        wrap.closest('.eval-card')?.classList.add('menu-open');
+      }
+    },
+  }, iconEl('tag'), item.tag ? tagLabel(item.tag) : '');
+  wrap.append(btn);
+  if (state.openTagMenuKey === key) wrap.append(renderTagMenu(item, run));
+  return wrap;
+}
+
+function renderTagMenu(item, run) {
+  const opts = [
+    { tag: 'normal', label: t('tagNormal') },
+    { tag: 'degraded', label: t('tagDegraded') },
+    { tag: 'anomaly', label: t('tagAnomaly') },
+    { tag: 'recheck', label: t('tagRecheck') },
+    { tag: '', label: t('tagNone') },
+  ];
+  return el('div', { class: 'tag-menu', onclick: (e) => e.stopPropagation() },
+    ...opts.map((opt) => el('button', {
+      type: 'button',
+      class: 'tag-opt',
+      text: opt.label,
+      onclick: async () => {
+        state.openTagMenuKey = null;
+        try {
+          await api(`/api/history/${run.id}/items/${item.itemId}/tag`, {
+            method: 'POST',
+            body: JSON.stringify({ tag: opt.tag }),
+          });
+          item.tag = opt.tag;
+          const memRun = state.runs.get(run.id);
+          const memItem = memRun?.items.find((i) => i.itemId === item.itemId);
+          if (memItem) memItem.tag = opt.tag;
+          if (state.historyDetailRun?.id === run.id) {
+            const hItem = state.historyDetailRun.items.find((i) => i.itemId === item.itemId);
+            if (hItem) hItem.tag = opt.tag;
+          }
+          const cards = document.querySelectorAll(`[data-card-key="${run.id}:${item.itemId}"]`);
+          for (const cardEl of cards) {
+            cardEl.classList.remove('menu-open');
+            const tagWrap = cardEl.querySelector('.tag-wrap');
+            if (tagWrap) tagWrap.replaceWith(buildTagControl(item, run));
+            else cardEl.replaceWith(buildEvalCard(item, run));
+          }
+          void loadHistory(true);
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      },
+    })),
+  );
+}
+
+function itemUsage(item) {
+  const r = item.result;
+  if (r?.usage) return r.usage;
+  if (Array.isArray(r?.records)) {
+    return r.records.reduce((acc, rec) => ({
+      inputTokens: acc.inputTokens + (rec.usage?.inputTokens || 0),
+      outputTokens: acc.outputTokens + (rec.usage?.outputTokens || 0),
+      reasoningTokens: acc.reasoningTokens + (rec.usage?.reasoningTokens || 0),
+    }), { inputTokens: 0, outputTokens: 0, reasoningTokens: 0 });
+  }
+  return { inputTokens: 0, outputTokens: 0, reasoningTokens: 0 };
+}
+
+function buildEvalCard(item, run) {
+  const isActive = item.status === 'queued' || item.status === 'running';
+  const badge = statusBadgeInfo(item.status);
+  const routeNode = routeIconNode(item);
+  const usage = itemUsage(item);
+  const quotaText = item.quotaDelta5h != null ? ` · ${t('quotaDelta', { v: item.quotaDelta5h })}` : '';
+  const ttftText = !isActive && item.ttftMs != null ? ` · TTFT ${(item.ttftMs / 1000).toFixed(1)}s` : '';
+
+  const cancelBtn = isActive && run.running
+    ? el('button', {
+        type: 'button',
+        class: 'icon-btn xs',
+        title: t('cancelCard'),
+        onclick: async () => {
+          try {
+            await api(`/api/runs/${run.id}/items/${item.itemId}/cancel`, { method: 'POST' });
+          } catch (err) { showToast(err.message, 'error'); }
+        },
+      }, iconEl('x'))
+    : null;
+
+  return el('article', {
+    class: `eval-card${isActive ? ' is-running' : item.status === 'failed' ? ' is-failed' : ''}`,
+    dataset: { cardKey: `${run.id}:${item.itemId}`, cardStatus: item.status },
+  },
+    el('header', { class: 'card-head' },
+      el('div', { class: 'card-acct' },
+        el('div', { class: 'card-email', title: item.account?.pin || '', text: item.account?.label || item.account?.pin || '—' }),
+        el('div', { class: 'card-sub' },
+          item.account?.plan ? el('span', { class: 'mini-tag', text: item.account.plan }) : null,
+          el('span', { text: item.account?.providerName || item.account?.provider || '' }),
+          item.quotaBefore?.w5hRemaining != null ? el('span', { class: 'mono', text: `5h ${Math.round(item.quotaBefore.w5hRemaining)}%` }) : null,
+        ),
+      ),
+      el('div', { class: 'card-head-right' }, routeNode, cancelBtn),
+    ),
+    el('div', { class: 'card-body' },
+      isActive ? buildLivePane(item, run) : buildFinishedBody(item, run),
+    ),
+    el('footer', { class: 'card-foot' },
+      el('div', { class: 'card-foot-left' },
+        el('div', { class: 'card-status-line' },
+          el('span', { class: `badge ${badge.cls}`, text: badge.label }),
+          el('span', { class: 'mono muted-xs' },
+            isActive && item.startedAt
+              ? el('span', { dataset: { timerStart: String(item.startedAt) }, text: fmtSec(Date.now() - item.startedAt) })
+              : `${fmtSec(item.durationMs)}${ttftText}`,
+          ),
+        ),
+        el('div', { class: 'card-metrics-line', text: `${fmtTokens(usage)}${quotaText}` }),
+      ),
+      buildTagControl(item, run),
+    ),
+  );
+}
+
+function computeFallbackStats(run) {
+  const items = run.items || [];
+  const rawCounts = run.counts && Object.keys(run.counts).length > 0 ? run.counts : null;
+  const counts = rawCounts || {
+    total: items.length,
+    completed: items.filter((i) => i.status === 'completed').length,
+    failed: items.filter((i) => i.status === 'failed').length,
+    canceled: items.filter((i) => i.status === 'canceled').length,
+    skipped: items.filter((i) => i.status === 'skipped').length,
+    passed: items.filter((i) => i.status === 'completed' && !i.result?.error && (i.result?.kind !== 'candy' || (i.result.graded > 0 && i.result.correct === i.result.graded)) && (i.result?.kind !== 'fingerprint' || i.result.verdict?.code === 'match')).length,
+    warned: items.filter((i) => i.status === 'completed' && ((i.result?.kind === 'candy' && i.result.graded > 0 && i.result.correct < i.result.graded) || (i.result?.kind === 'fingerprint' && ['differs', 'partial', 'not_model'].includes(i.result.verdict?.code)))).length,
+  };
+  const totalTok = (run.totalUsage?.inputTokens || 0) + (run.totalUsage?.outputTokens || 0);
+  const fallbackTok = totalTok > 0 ? totalTok : items.reduce((sum, i) => {
+    const u = itemUsage(i);
+    return sum + (u.inputTokens || 0) + (u.outputTokens || 0);
+  }, 0);
+  return { counts, totalTok: fallbackTok };
+}
+
+function buildRunView(run, { isHistory = false } = {}) {
+  const { counts, totalTok } = computeFallbackStats(run);
+  const doneCount = (counts.completed || 0) + (counts.failed || 0) + (counts.canceled || 0) + (counts.skipped || 0);
+  const total = counts.total || (run.items || []).length;
+  const timedItems = (run.items || []).filter((i) => i.durationMs > 0 && !['queued', 'running', 'skipped'].includes(i.status));
+  const avgMs = timedItems.length > 0 ? timedItems.reduce((a, b) => a + b.durationMs, 0) / timedItems.length : 0;
+  const failedCount = (counts.failed || 0) + (counts.canceled || 0);
+  const statusInfo = statusBadgeInfo(run.status || (run.running ? 'running' : 'completed'));
+
+  const header = el('div', { class: 'run-header' },
+    el('div', { class: 'run-header-top' },
+      el('div', { class: 'run-title-group' },
+        el('h2', { class: 'run-title', text: testName(run.test) }),
+        el('span', { class: 'badge mono', text: run.model }),
+        el('span', { class: `badge ${statusInfo.cls}`, text: statusInfo.label }),
+        run.savedToHistory || isHistory ? el('span', { class: 'badge', text: t('savedBadge') }) : null,
+        el('span', { class: 'muted-xs mono', text: fmtTime(run.startedAt) }),
+      ),
+      el('div', { class: 'run-actions' },
+        run.running ? el('button', {
+          type: 'button', class: 'btn-ghost sm danger',
+          onclick: async () => {
+            try { await api(`/api/runs/${run.id}/cancel`, { method: 'POST' }); }
+            catch (err) { showToast(err.message, 'error'); }
+          },
+        }, iconEl('stop'), t('cancelAll')) : null,
+        !run.running && failedCount > 0 ? el('button', {
+          type: 'button', class: 'btn-ghost sm',
+          onclick: async () => {
+            try {
+              const started = await api(`/api/runs/${run.id}/retry-failed`, { method: 'POST' });
+              state.runs.set(started.id, started);
+              state.activeRunId = started.id;
+              switchView('workbench');
+              renderRunStrip();
+              renderActivePill();
+              renderWorkbenchStage(true);
+            } catch (err) { showToast(err.message, 'error'); }
+          },
+        }, iconEl('retry'), `${t('retryFailed')} (${failedCount})`) : null,
+        el('button', {
+          type: 'button', class: 'btn-ghost sm',
+          onclick: () => reuseRunConfig(run),
+        }, iconEl('sliders'), t('reuseConfig')),
+        el('button', {
+          type: 'button', class: 'btn-ghost sm',
+          onclick: () => downloadJson(`codex-eval-${run.test}-${run.id.slice(0, 8)}.json`, run),
+        }, iconEl('download'), t('exportJson')),
+      ),
+    ),
+    run.customPrompt ? el('div', { class: 'prompt-preview', text: run.customPrompt }) : null,
+    el('div', { class: 'metric-strip' },
+      el('div', { class: 'metric-box' },
+        el('div', { class: 'metric-label', text: t('summaryDone') }),
+        el('div', { class: 'metric-val', dataset: { runMetric: `${run.id}:done` }, text: `${doneCount}/${total}` }),
+      ),
+      el('div', { class: 'metric-box' },
+        el('div', { class: 'metric-label', text: t('summaryPassed') }),
+        el('div', { class: 'metric-val good', dataset: { runMetric: `${run.id}:passed` }, text: String(counts.passed || 0) }),
+      ),
+      el('div', { class: 'metric-box' },
+        el('div', { class: 'metric-label', text: t('summaryWarned') }),
+        el('div', { class: `metric-val${(counts.warned || 0) + (counts.failed || 0) > 0 ? ' warn' : ''}`, dataset: { runMetric: `${run.id}:warned` }, text: String((counts.warned || 0) + (counts.failed || 0)) }),
+      ),
+      el('div', { class: 'metric-box' },
+        el('div', { class: 'metric-label', text: t('summaryAvgTime') }),
+        el('div', { class: 'metric-val', text: avgMs > 0 ? fmtSec(avgMs) : '—' }),
+      ),
+      el('div', { class: 'metric-box' },
+        el('div', { class: 'metric-label', text: t('summaryTokens') }),
+        el('div', { class: 'metric-val', text: String(totalTok) }),
+      ),
+    ),
+  );
+
+  const grid = el('div', { class: `cards-grid${(run.items || []).length === 1 ? ' single' : ''}` },
+    ...(run.items || []).map((item) => buildEvalCard(item, run)),
+  );
+  return el('div', { style: 'display:flex;flex-direction:column;gap:12px', dataset: { renderedRun: run.id } }, header, grid);
+}
+
+function renderWorkbenchStage(full = false) {
+  const stage = $('stage-body');
+  const run = state.activeRunId ? state.runs.get(state.activeRunId) : sortedRuns()[0];
+  if (!run) {
+    stage.replaceChildren(el('div', { class: 'empty-stage' },
+      el('div', { class: 'empty-stage-ico' }, iconEl('sparkles')),
+      el('h3', { text: t('emptyStageTitle') }),
+      el('p', { text: t('emptyStageDesc') }),
+    ));
+    return;
+  }
+  state.activeRunId = run.id;
+  if (!full && stage.querySelector(`[data-rendered-run="${run.id}"]`)) {
+    // Incremental update handled via patchItemCard.
+    return;
+  }
+  stage.replaceChildren(buildRunView(run, { isHistory: false }));
+}
+
+function patchItemCard(runId, item, progress, counts) {
+  const run = state.runs.get(runId);
+  if (!run) return;
+  const idx = run.items.findIndex((i) => i.itemId === item.itemId);
+  if (idx >= 0) run.items[idx] = item;
+  else run.items.push(item);
+  if (progress) run.progress = progress;
+  if (counts) run.counts = counts;
+
+  renderRunStrip();
+  if (state.view !== 'workbench' || state.activeRunId !== runId) return;
+
+  const doneEl = document.querySelector(`[data-run-metric="${runId}:done"]`);
+  if (doneEl && progress) doneEl.textContent = `${progress.completed}/${progress.total}`;
+  const passEl = document.querySelector(`[data-run-metric="${runId}:passed"]`);
+  if (passEl && counts) passEl.textContent = String(counts.passed || 0);
+  const warnEl = document.querySelector(`[data-run-metric="${runId}:warned"]`);
+  if (warnEl && counts) warnEl.textContent = String((counts.warned || 0) + (counts.failed || 0));
+
+  const cardEl = document.querySelector(`[data-card-key="${runId}:${item.itemId}"]`);
+  if (!cardEl) { renderWorkbenchStage(true); return; }
+
+  const wasActive = cardEl.dataset.cardStatus === 'running' || cardEl.dataset.cardStatus === 'queued';
+  const isActive = item.status === 'running' || item.status === 'queued';
+  if (wasActive && isActive && cardEl.dataset.cardStatus === item.status) {
+    // In-place stream box update so scrolling and timers remain silky smooth.
+    const live = item.live || {};
+    const streamBox = cardEl.querySelector(`[data-stream-item="${item.itemId}"]`);
+    if (streamBox) {
+      const nextText = live.streamPreview || (live.phase === 'reasoning' ? t('phaseThinking') : live.phase === 'output' ? t('phaseStreaming') : t('phaseWaiting'));
+      const atBottom = streamBox.scrollTop + streamBox.clientHeight >= streamBox.scrollHeight - 24;
+      streamBox.classList.toggle('empty-stream', !live.streamPreview);
+      if (streamBox.textContent !== nextText) {
+        streamBox.textContent = nextText;
+        if (atBottom) streamBox.scrollTop = streamBox.scrollHeight;
+      }
+      const charsNode = cardEl.querySelector(`[data-live-chars="${item.itemId}"]`);
+      if (charsNode) {
+        charsNode.textContent = (live.reasoningChars || live.outputChars)
+          ? `think ${live.reasoningChars || 0} ch · out ${live.outputChars || 0} ch`
+          : '';
+      }
+      const ttftNode = cardEl.querySelector(`[data-live-ttft="${item.itemId}"]`);
+      if (ttftNode && live.ttftMs != null) {
+        ttftNode.textContent = `${t('ttftLabel', { s: (live.ttftMs / 1000).toFixed(1) })} · `;
+      }
+      const phaseNode = cardEl.querySelector(`[data-live-phase="${item.itemId}"]`);
+      if (phaseNode) {
+        const badge = statusBadgeInfo(item.status === 'queued' ? 'queued' : (live.phase || 'connecting'));
+        const stepText = run.test === 'candy'
+          ? t('stepRound', { cur: live.currentStep || 1, total: live.totalSteps || run.runs || 1 })
+          : run.test === 'fingerprint'
+            ? t('stepSample', { cur: live.currentStep || 1, total: 3 })
+            : '';
+        phaseNode.replaceChildren(...[
+          item.status === 'running' ? el('span', { class: 'pulse-dot' }) : null,
+          badge.label,
+          stepText ? el('span', { class: 'muted-xs mono', text: `· ${stepText}` }) : null,
+          (live.attempt || 1) > 1 ? el('span', { class: 'badge warn', text: t('attemptBadge', { n: live.attempt }) }) : null,
+        ].filter(Boolean));
+      }
+      const barNode = cardEl.querySelector(`[data-live-bar="${item.itemId}"]`);
+      if (barNode && (item.progress?.total || 0) > 1) {
+        const pct = Math.min(100, Math.round(((item.progress?.completed || 0) / item.progress.total) * 100));
+        if (pct > 0) {
+          barNode.classList.remove('indeterminate');
+          barNode.style.width = `${pct}%`;
+        }
+      }
+      return;
+    }
+  }
+  cardEl.replaceWith(buildEvalCard(item, run));
+}
+
+function reuseRunConfig(run) {
+  state.selectedPins = new Set((run.items || []).map((i) => i.account?.pin).filter((pin) => state.accounts.some((a) => a.pin === pin)));
+  chooseTest(run.test || 'pelican');
+  if (run.variant) $('variant').value = run.variant;
+  if (run.runs) $('runs').value = String(run.runs);
+  if (run.effort !== undefined) $('effort').value = run.effort || '';
+  if (run.concurrency) $('concurrency').value = String(run.concurrency);
+  if (run.staggerMs !== undefined) $('stagger').value = String(run.staggerMs);
+  if (run.requestMode) $('requestMode').value = run.requestMode;
+  if (run.customPrompt) $('custom-prompt').value = run.customPrompt;
+  renderAccountList();
+  renderModels();
+  if ([...$('model').options].some((o) => o.value === run.model)) $('model').value = run.model;
+  updateStartButton();
+  savePrefs();
+  switchView('workbench');
+}
+
+// -----------------------------------------------------------------------------
+// Modals (Pelican Lightbox w/ ←/→ Navigation + Raw Details)
+// -----------------------------------------------------------------------------
+
+function openPelicanModal(run, itemId, mode = 'preview') {
+  const artworkItems = (run.items || []).filter((i) => i.previewId && i.result?.kind === 'pelican');
+  const idx = Math.max(0, artworkItems.findIndex((i) => i.itemId === itemId));
+  state.modal = { open: true, items: artworkItems, index: idx, mode, runId: run.id, rawPayload: null };
+  document.body.classList.add('modal-open');
+  $('modal-backdrop').hidden = false;
+  void renderModal();
+}
+
+function openRawModal(item, run) {
+  state.modal = { open: true, items: [], index: 0, mode: 'raw', runId: run.id, rawPayload: { item, run } };
+  document.body.classList.add('modal-open');
+  $('modal-backdrop').hidden = false;
+  void renderModal();
+}
+
+function closeModal() {
+  state.modal.open = false;
+  document.body.classList.remove('modal-open');
+  $('modal-backdrop').hidden = true;
+  $('modal-body').replaceChildren();
+}
+
+async function renderModal() {
+  const m = state.modal;
+  const body = $('modal-body');
+  if (m.mode === 'raw' && m.rawPayload) {
+    const { item } = m.rawPayload;
+    $('modal-title').textContent = item.account?.label || t('modalRaw');
+    $('modal-subtitle').textContent = `${item.account?.pin || ''} · ${fmtSec(item.durationMs)}`;
+    $('modal-nav').hidden = true;
+    $('modal-mode-btn').hidden = true;
+    const text = JSON.stringify(item.result || { error: item.error }, null, 2);
+    $('modal-copy-btn').hidden = false;
+    $('modal-copy-btn').textContent = t('copyText');
+    $('modal-copy-btn').onclick = (e) => copyToClipboard(text, e.currentTarget);
+    body.replaceChildren(el('pre', { class: 'modal-pre', text }));
+    return;
+  }
+
+  const item = m.items[m.index];
+  if (!item) return closeModal();
+  $('modal-title').textContent = item.account?.label || 'Pelican';
+  $('modal-subtitle').textContent = `${fmtSec(item.durationMs)} · ${fmtTokens(itemUsage(item))}`;
+  $('modal-nav').hidden = m.items.length <= 1;
+  $('modal-pos').textContent = `${m.index + 1} / ${m.items.length}`;
+  $('modal-prev').disabled = m.index <= 0;
+  $('modal-next').disabled = m.index >= m.items.length - 1;
+  $('modal-mode-btn').hidden = false;
+  $('modal-mode-btn').textContent = m.mode === 'preview' ? t('modalCode') : t('modalPreview');
+  $('modal-mode-btn').onclick = () => { m.mode = m.mode === 'preview' ? 'code' : 'preview'; void renderModal(); };
+  $('modal-copy-btn').hidden = false;
+  $('modal-copy-btn').textContent = t('copyText');
+
+  try {
+    const art = await fetchPreview(item.previewId);
+    $('modal-copy-btn').onclick = (e) => copyToClipboard(item.result?.answer || art.html, e.currentTarget);
+    if (m.mode === 'preview') {
+      body.replaceChildren(el('iframe', { class: 'modal-iframe', sandbox: '', title: item.account?.label || 'Pelican', srcdoc: previewDocHtml(art.html) }));
+    } else {
+      body.replaceChildren(el('pre', { class: 'modal-pre', text: item.result?.answer || art.html }));
+    }
+  } catch (err) {
+    body.replaceChildren(el('div', { class: 'error-box', text: err.message }));
+  }
+}
+
+// -----------------------------------------------------------------------------
+// History View
+// -----------------------------------------------------------------------------
+
+async function loadHistory(silent = false) {
+  const f = state.historyFilter;
+  const params = new URLSearchParams();
+  if (f.test && f.test !== 'all') params.set('test', f.test);
+  if (f.account) params.set('account', f.account);
+  if (f.tag) params.set('tag', f.tag);
+  if (f.q) params.set('q', f.q);
+  params.set('limit', '100');
+  try {
+    const res = await api(`/api/history?${params.toString()}`);
+    state.historyItems = res.items || [];
+    state.historyTotal = res.total || 0;
+    $('history-badge').textContent = String(state.historyTotal);
+    if (state.view === 'history' && !state.historyDetailRun && !silent) renderHistoryList();
+    else if (state.view === 'history' && !state.historyDetailRun) renderHistoryList();
+  } catch { /* ignore silently */ }
+}
+
+function renderHistoryFilters() {
+  const chips = $('history-test-chips');
+  chips.replaceChildren();
+  const types = [
+    { id: 'all', label: t('historyAllTests') },
+    { id: 'pelican', label: t('pelican') },
+    { id: 'candy', label: t('candy') },
+    { id: 'fingerprint', label: t('fingerprint') },
+    { id: 'custom', label: t('custom') },
+  ];
+  for (const type of types) {
+    chips.append(el('button', {
+      type: 'button',
+      class: `chip${state.historyFilter.test === type.id ? ' active' : ''}`,
+      text: type.label,
+      onclick: () => { state.historyFilter.test = type.id; renderHistoryFilters(); void loadHistory(); },
+    }));
+  }
+
+  const acctSel = $('history-account-filter');
+  const prevAcct = state.historyFilter.account;
+  acctSel.replaceChildren(new Option(t('historyAllAccounts'), ''));
+  for (const acct of state.accounts) acctSel.add(new Option(acct.label, acct.pin));
+  acctSel.value = prevAcct;
+
+  const tagSel = $('history-tag-filter');
+  const prevTag = state.historyFilter.tag;
+  tagSel.replaceChildren(
+    new Option(t('historyAllTags'), ''),
+    new Option(t('tagNormal'), 'normal'),
+    new Option(t('tagDegraded'), 'degraded'),
+    new Option(t('tagAnomaly'), 'anomaly'),
+    new Option(t('tagRecheck'), 'recheck'),
+  );
+  tagSel.value = prevTag;
+}
+
+function renderHistoryList() {
+  $('history-count-label').textContent = t('historyShowing', { n: state.historyTotal });
+  const list = $('history-list');
+  list.replaceChildren();
+  if (state.historyItems.length === 0) {
+    list.append(el('div', { class: 'empty-stage', style: 'min-height:280px' },
+      el('div', { class: 'empty-stage-ico' }, iconEl('history')),
+      el('h3', { text: t('historyEmpty') }),
+      el('p', { text: t('historyEmptyDesc') }),
+    ));
+    return;
+  }
+
+  for (const row of state.historyItems) {
+    const statusInfo = statusBadgeInfo(row.status);
+    const tagged = (row.accounts || []).filter((a) => a.tag);
+    const rowEl = el('div', {
+      class: 'history-row',
+      onclick: () => openHistoryDetail(row.id),
+    },
+      el('div', { class: 'history-main' },
+        el('div', { class: 'history-title-line' },
+          el('span', { class: `badge ${statusInfo.cls}`, text: testName(row.test) }),
+          el('span', { class: 'history-model', text: row.model }),
+          el('span', { class: 'muted-xs', text: t('historyAccountsCount', { n: row.counts?.total || row.accounts?.length || 0 }) }),
+        ),
+        el('div', { class: 'history-sub', text: row.customPrompt || (row.accounts || []).map((a) => a.label).join(', ') }),
+      ),
+      el('div', { class: 'history-chips' },
+        row.counts?.passed ? el('span', { class: 'badge good', text: `✓ ${row.counts.passed}` }) : null,
+        row.counts?.warned ? el('span', { class: 'badge warn', text: `! ${row.counts.warned}` }) : null,
+        row.counts?.failed ? el('span', { class: 'badge bad', text: `✗ ${row.counts.failed}` }) : null,
+        ...tagged.slice(0, 2).map((a) => el('span', { class: 'badge', text: tagLabel(a.tag) })),
+      ),
+      el('div', { class: 'history-meta' },
+        el('div', { text: fmtTime(row.startedAt) }),
+        el('div', { text: `${fmtSec(row.durationMs)} · ${(row.totalUsage?.inputTokens || 0) + (row.totalUsage?.outputTokens || 0)} tok` }),
+      ),
+      el('div', { class: 'history-row-actions', onclick: (e) => e.stopPropagation() },
+        el('button', {
+          type: 'button', class: 'btn-ghost xs danger', title: t('historyDelete'),
+          onclick: async () => {
+            try {
+              await api(`/api/history/${row.id}`, { method: 'DELETE' });
+              void loadHistory();
+            } catch (err) { showToast(err.message, 'error'); }
+          },
+        }, iconEl('trash')),
+      ),
+    );
+    list.append(rowEl);
+  }
+}
+
+async function openHistoryDetail(runId) {
+  try {
+    const run = await api(`/api/history/${runId}`);
+    state.historyDetailRun = run;
+    $('history-list-wrap').hidden = true;
+    $('history-detail-wrap').hidden = false;
+    $('history-detail-meta').textContent = `${fmtTime(run.startedAt)} · ${run.model}`;
+    $('history-detail-body').replaceChildren(buildRunView(run, { isHistory: true }));
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+function renderHistoryView() {
+  renderHistoryFilters();
+  if (state.historyDetailRun) {
+    $('history-list-wrap').hidden = true;
+    $('history-detail-wrap').hidden = false;
+    $('history-detail-body').replaceChildren(buildRunView(state.historyDetailRun, { isHistory: true }));
+  } else {
+    $('history-list-wrap').hidden = false;
+    $('history-detail-wrap').hidden = true;
+    renderHistoryList();
+  }
+}
+
+function switchView(view) {
+  state.view = view;
+  for (const tab of document.querySelectorAll('.nav-tab')) {
+    const active = tab.dataset.view === view;
+    tab.classList.toggle('active', active);
+    tab.setAttribute('aria-selected', String(active));
+  }
+  $('view-workbench').hidden = view !== 'workbench';
+  $('view-history').hidden = view !== 'history';
+  if (view === 'history') {
+    state.historyDetailRun = null;
+    void loadHistory();
+    renderHistoryView();
+  } else {
+    renderWorkbenchStage(true);
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Data Loading, SSE Stream, and Actions
+// -----------------------------------------------------------------------------
+
 async function loadCatalog() {
-  if (state.busy) return;
-  setStatus('refreshing', 'running');
+  if (state.refreshing) return;
+  state.refreshing = true;
+  $('refresh').disabled = true;
   showNotice('');
   try {
     const catalog = await api('/api/catalog');
     state.accounts = catalog.accounts || [];
     state.models = catalog.models || [];
+    state.customPresets = catalog.customPresets || [];
     if (catalog.fingerprint) state.fingerprint = catalog.fingerprint;
-    renderAccounts();
-    renderFingerprintBank();
-    renderBlank();
-    setStatus('ready');
-    savePreferences();
-  } catch (error) {
-    showNotice(`${t('catalogFailed')}：${error.message}`);
-    setStatus('failed', 'error');
+
+    // Restore saved selection or default to enabled accounts with quota remaining.
+    if (state.selectedPins.size === 0) {
+      const saved = (loadPrefs().selectedPins || []).filter((p) => state.accounts.some((a) => a.pin === p));
+      if (saved.length > 0) {
+        state.selectedPins = new Set(saved);
+      } else {
+        const auto = state.accounts.filter((a) => a.on && (a.quota?.w5h?.remaining ?? 100) > 0);
+        const fallback = auto.length > 0 ? auto : state.accounts.filter((a) => a.on).slice(0, 1);
+        state.selectedPins = new Set((fallback.length > 0 ? fallback : state.accounts.slice(0, 1)).map((a) => a.pin));
+      }
+    } else {
+      state.selectedPins = new Set([...state.selectedPins].filter((p) => state.accounts.some((a) => a.pin === p)));
+    }
+
+    renderProviderChips();
+    renderAccountList();
+    renderModels();
+    renderPresetChips();
+    renderFingerprintUI();
+    renderHistoryFilters();
+  } catch (err) {
+    showNotice(`${t('catalogFailed')}：${err.message}`);
   } finally {
-    syncControls();
+    state.refreshing = false;
+    $('refresh').disabled = false;
+    updateStartButton();
   }
 }
 
-function chooseTest(test) {
-  if (state.busy) return;
-  state.test = test;
-  updateTestOptions();
-  renderBlank();
-  savePreferences();
+function connectEvents() {
+  if (state.eventSource) {
+    try { state.eventSource.close(); } catch { /* ignore */ }
+  }
+  const url = `./api/events?token=${encodeURIComponent(token)}`;
+  const es = new EventSource(url);
+  state.eventSource = es;
+
+  es.addEventListener('snapshot', (e) => {
+    try {
+      const { runs } = JSON.parse(e.data);
+      for (const run of runs || []) state.runs.set(run.id, run);
+      if (!state.activeRunId && (runs || []).length > 0) state.activeRunId = runs[0].id;
+      renderActivePill();
+      renderRunStrip();
+      if (state.view === 'workbench') renderWorkbenchStage(true);
+    } catch { /* ignore */ }
+  });
+
+  es.addEventListener('run:created', (e) => {
+    try {
+      const run = JSON.parse(e.data);
+      state.runs.set(run.id, run);
+      renderActivePill();
+      renderRunStrip();
+    } catch { /* ignore */ }
+  });
+
+  es.addEventListener('item:update', (e) => {
+    try {
+      const { runId, item, progress, counts } = JSON.parse(e.data);
+      patchItemCard(runId, item, progress, counts);
+    } catch { /* ignore */ }
+  });
+
+  es.addEventListener('run:updated', (e) => {
+    try {
+      const run = JSON.parse(e.data);
+      state.runs.set(run.id, run);
+      renderActivePill();
+      renderRunStrip();
+      if (state.view === 'workbench' && state.activeRunId === run.id) renderWorkbenchStage(true);
+    } catch { /* ignore */ }
+  });
+
+  es.addEventListener('run:done', (e) => {
+    try {
+      const run = JSON.parse(e.data);
+      state.runs.set(run.id, run);
+      renderActivePill();
+      renderRunStrip();
+      if (state.view === 'workbench' && state.activeRunId === run.id) renderWorkbenchStage(true);
+      void loadHistory(true);
+    } catch { /* ignore */ }
+  });
 }
 
-async function startTest() {
-  if (state.busy) return;
-  const account = selectedAccount();
+async function startRun() {
+  const pins = [...state.selectedPins];
   const model = $('model').value;
-  if (!account || !model) {
-    showNotice(t(!account ? 'noAccounts' : 'selectModel'));
+  if (pins.length === 0 || !model) {
+    showToast(t('startBtnEmpty'), 'error');
+    return;
+  }
+  const body = {
+    accounts: pins,
+    model,
+    test: state.test,
+    runs: Number($('runs').value) || 1,
+    variant: $('variant').value,
+    effort: $('effort').value,
+    concurrency: Number($('concurrency').value) || 3,
+    staggerMs: Number($('stagger').value) || 0,
+    requestMode: $('requestMode').value,
+    customPrompt: state.test === 'custom' ? $('custom-prompt').value.trim() : '',
+  };
+  if (state.test === 'custom' && !body.customPrompt) {
+    showToast(t('customPromptPlaceholder'), 'error');
+    $('custom-prompt').focus();
     return;
   }
   showNotice('');
-  renderBlank();
-  $('details').open = false;
-  const body = {
-    account: account.pin, model, test: state.test, runs: Number($('runs').value),
-    variant: $('variant').value, effort: $('effort').value, requestMode: $('requestMode').value,
-  };
-  setBusy(true);
-  setStatus('running', 'running');
-  const pollId = ++state.polling;
   try {
-    const job = await api('/api/run', { method: 'POST', body: JSON.stringify(body) });
-    state.job = job;
-    renderJob(job);
-    while (state.polling === pollId) {
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      if (state.polling !== pollId) return;
-      const current = await api('/api/state');
-      renderJob(current);
-      if (!current.running) break;
-    }
-  } catch (error) {
-    showNotice(`${t('testFailed')}：${error.message}`);
-    setStatus('failed', 'error');
-  } finally {
-    if (state.polling === pollId) setBusy(false);
+    const started = await api('/api/run', { method: 'POST', body: JSON.stringify(body) });
+    state.runs.set(started.id, started);
+    state.activeRunId = started.id;
+    renderActivePill();
+    renderRunStrip();
+    renderWorkbenchStage(true);
+    savePrefs();
+  } catch (err) {
+    showNotice(`${t('runFailed')}：${err.message}`);
   }
-}
-
-async function cancelTest() {
-  if (!state.busy) return;
-  try { await api('/api/cancel', { method: 'POST' }); }
-  catch (error) { showNotice(error.message); }
-}
-
-function applyLanguage() {
-  document.documentElement.lang = state.language;
-  document.title = t('title');
-  $('language').value = state.language;
-  for (const element of document.querySelectorAll('[data-i18n]')) element.textContent = t(element.dataset.i18n);
-  renderStatus();
-  updateAccountMeta();
-  updateTestOptions();
-  if (state.job && !state.job.running && state.job.result) renderJob(state.job);
-  else if (state.job && state.job.running) renderProgress(state.job);
-  else {
-    const labels = testLabels(state.test);
-    setText('metric-label', t(labels.metric));
-    setText('sample-label', t(labels.sample));
-    setText('chart-title', t(labels.chart));
-    if (!$('empty').hidden) $('empty').querySelector('span').textContent = t('waitingChart');
-  }
-  renderAccounts();
-  syncControls();
-  renderFingerprintBank();
 }
 
 function init() {
-  const theme = new URLSearchParams(location.search).get('theme');
-  if (theme === 'dark' || theme === 'light') document.documentElement.dataset.theme = theme;
-  let savedLanguage = '';
-  try { savedLanguage = localStorage.getItem(LANGUAGE_KEY) || ''; } catch { /* ignore */ }
-  state.language = normalizeLanguage(savedLanguage || navigator.language || 'zh-Hant');
-  for (let count = 1; count <= 10; count++) $('runs').add(new Option(String(count), String(count)));
-  const prefs = loadPreferences();
-  if (prefs.runs) $('runs').value = prefs.runs;
+  const params = new URLSearchParams(location.search);
+  const hostTheme = params.get('theme');
+  if (hostTheme === 'dark' || hostTheme === 'light') state.hostTheme = hostTheme;
+
+  let savedLang = '';
+  let savedTheme = '';
+  try {
+    savedLang = localStorage.getItem(LANG_KEY) || '';
+    savedTheme = localStorage.getItem(THEME_KEY) || '';
+  } catch { /* ignore */ }
+  state.language = normalizeLanguage(savedLang || navigator.language || 'zh-Hans');
+  if (['auto', 'light', 'dark'].includes(savedTheme)) state.themeMode = savedTheme;
+
+  for (let i = 1; i <= 10; i++) $('runs').add(new Option(String(i), String(i)));
+
+  const prefs = loadPrefs();
+  if (['pelican', 'candy', 'fingerprint', 'custom'].includes(prefs.test)) state.test = prefs.test;
   if (prefs.variant) $('variant').value = prefs.variant;
-  if (prefs.effort) $('effort').value = prefs.effort;
+  if (prefs.runs) $('runs').value = prefs.runs;
+  if (prefs.effort !== undefined) $('effort').value = prefs.effort;
+  if (prefs.concurrency) $('concurrency').value = prefs.concurrency;
+  if (prefs.stagger !== undefined) $('stagger').value = prefs.stagger;
   if (prefs.requestMode) $('requestMode').value = prefs.requestMode;
-  if (['candy', 'fingerprint', 'pelican'].includes(prefs.test)) state.test = prefs.test;
+  if (prefs.customPrompt) $('custom-prompt').value = prefs.customPrompt;
+
+  for (const tab of document.querySelectorAll('.nav-tab')) {
+    tab.onclick = () => switchView(tab.dataset.view);
+  }
+  for (const btn of document.querySelectorAll('.seg-btn')) {
+    btn.onclick = () => chooseTest(btn.dataset.test);
+  }
+
+  $('theme-btn').onclick = () => {
+    state.themeMode = state.themeMode === 'auto' ? 'dark' : state.themeMode === 'dark' ? 'light' : 'auto';
+    try { localStorage.setItem(THEME_KEY, state.themeMode); } catch { /* ignore */ }
+    applyTheme();
+  };
   $('language').onchange = () => {
     state.language = normalizeLanguage($('language').value);
-    try { localStorage.setItem(LANGUAGE_KEY, state.language); } catch { /* ignore */ }
-    applyLanguage();
+    try { localStorage.setItem(LANG_KEY, state.language); } catch { /* ignore */ }
+    renderStaticChrome();
   };
-  $('account').onchange = () => { renderModels(); savePreferences(); if (!state.busy) renderBlank(); };
-  $('model').onchange = savePreferences;
-  $('refresh').onclick = loadCatalog;
-  $('bank-update').onclick = updateFingerprintBank;
-  $('start').onclick = startTest;
-  $('cancel').onclick = cancelTest;
-  for (const tab of document.querySelectorAll('.tab')) tab.onclick = () => chooseTest(tab.dataset.test);
-  for (const id of ['runs', 'variant', 'effort', 'requestMode']) $(id).onchange = savePreferences;
-  applyLanguage();
+  $('refresh').onclick = () => { void loadCatalog(); };
+  $('bank-refresh-btn').onclick = () => { void refreshFingerprintBank(); };
+  $('fp-update-btn').onclick = () => { void refreshFingerprintBank(); };
+  $('active-pill').onclick = () => {
+    const running = sortedRuns().find((r) => r.running);
+    if (running) {
+      state.activeRunId = running.id;
+      switchView('workbench');
+      renderRunStrip();
+      renderWorkbenchStage(true);
+    }
+  };
+  $('account-search').oninput = (e) => { state.accountSearch = e.target.value; renderAccountList(); };
+  $('pick-enabled').onclick = () => {
+    for (const a of filteredAccounts()) if (a.on) state.selectedPins.add(a.pin);
+    renderAccountList(); renderModels(); updateStartButton(); savePrefs();
+  };
+  $('pick-all').onclick = () => {
+    for (const a of filteredAccounts()) state.selectedPins.add(a.pin);
+    renderAccountList(); renderModels(); updateStartButton(); savePrefs();
+  };
+  $('pick-none').onclick = () => {
+    state.selectedPins.clear();
+    renderAccountList(); renderModels(); updateStartButton(); savePrefs();
+  };
+  for (const id of ['variant', 'runs', 'effort', 'concurrency', 'stagger', 'requestMode', 'custom-prompt']) {
+    $(id).onchange = savePrefs;
+  }
+  $('start').onclick = () => { void startRun(); };
+
+  // History controls
+  $('history-back').onclick = () => { state.historyDetailRun = null; renderHistoryView(); };
+  $('history-account-filter').onchange = (e) => { state.historyFilter.account = e.target.value; void loadHistory(); };
+  $('history-tag-filter').onchange = (e) => { state.historyFilter.tag = e.target.value; void loadHistory(); };
+  $('history-search').oninput = (e) => { state.historyFilter.q = e.target.value; void loadHistory(); };
+  $('history-export').onclick = () => downloadJson(`codex-eval-history-${new Date().toISOString().slice(0, 10)}.json`, state.historyItems);
+  $('history-clear').onclick = async () => {
+    if (!window.confirm(t('historyConfirmClear'))) return;
+    try {
+      await api('/api/history', { method: 'DELETE' });
+      state.historyDetailRun = null;
+      await loadHistory();
+    } catch (err) { showToast(err.message, 'error'); }
+  };
+
+  // Modal controls
+  $('modal-close').addEventListener('click', (e) => { e.stopPropagation(); closeModal(); });
+  $('modal-backdrop').addEventListener('click', (e) => { if (e.target === $('modal-backdrop')) closeModal(); });
+  $('modal-prev').addEventListener('click', (e) => { e.stopPropagation(); if (state.modal.index > 0) { state.modal.index--; void renderModal(); } });
+  $('modal-next').addEventListener('click', (e) => { e.stopPropagation(); if (state.modal.index < state.modal.items.length - 1) { state.modal.index++; void renderModal(); } });
+  document.addEventListener('click', () => {
+    if (state.openTagMenuKey) {
+      state.openTagMenuKey = null;
+      document.querySelectorAll('.tag-menu').forEach((m) => m.remove());
+      document.querySelectorAll('.eval-card.menu-open').forEach((c) => c.classList.remove('menu-open'));
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (!state.modal.open) return;
+    if (e.key === 'Escape') closeModal();
+    else if (e.key === 'ArrowLeft' && state.modal.mode !== 'raw' && state.modal.index > 0) { state.modal.index--; void renderModal(); }
+    else if (e.key === 'ArrowRight' && state.modal.mode !== 'raw' && state.modal.index < state.modal.items.length - 1) { state.modal.index++; void renderModal(); }
+  });
+
+  window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener?.('change', () => {
+    if (state.themeMode === 'auto') applyTheme();
+  });
+
+  chooseTest(state.test);
+  renderStaticChrome();
+  connectEvents();
   void loadCatalog();
-  void loadFingerprintInfo();
+  void loadHistory(true);
 }
 
 init();

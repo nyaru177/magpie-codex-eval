@@ -1,7 +1,7 @@
 {
-  "name": "@m24vc/magpie-codex-eval",
-  "version": "0.2.0",
-  "description": "Magpie page plugin for per-account Codex evaluations: candy benchmark, numeric fingerprinting, and pelican artwork.",
+  "name": "@nyaru177/magpie-codex-eval",
+  "version": "0.3.0",
+  "description": "Magpie page plugin for multi-account Codex evaluations: live streaming progress, persistent history, candy benchmark, numeric fingerprinting, pelican artwork, and custom prompts.",
   "type": "module",
   "main": "./index.mjs",
   "license": "MIT",
@@ -19,35 +19,30 @@
     "magpie-page",
     "codex",
     "evaluation",
-    "fingerprint"
+    "fingerprint",
+    "batch"
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/M24VC/magpie-codex-eval.git"
+    "url": "git+https://github.com/nyaru177/magpie-codex-eval.git"
   },
-  "homepage": "https://github.com/M24VC/magpie-codex-eval#readme",
+  "homepage": "https://github.com/nyaru177/magpie-codex-eval#readme",
   "files": [
     "index.mjs",
     "lib",
     "page",
     "ui",
     "data/fingerprint",
-    "docs",
     "test",
     "dev.mjs",
     "README.md",
-    "CHANGELOG.md",
     "LICENSE"
   ],
-  "publishConfig": {
-    "registry": "https://npm.pkg.github.com",
-    "access": "public"
-  },
   "magpie": {
-    "name": "Codex 降智測試",
+    "name": "Codex 降智测试",
     "summary": {
-      "zh": "在 Magpie 內逐帳號測試：糖果題、指紋檢測與畫鵜鶘。請求固定使用所選帳號，不會自動換號；測試會消耗該帳號的供應商額度。",
-      "en": "Per-account Codex evaluations inside Magpie: candy benchmark, numeric fingerprinting, and pelican artwork. Requests stay pinned to the selected account and consume its provider quota."
+      "zh": "在 Magpie 内多账号并发对比测试：糖果题、指纹检测、画鹈鹕与自定义提示词，支持实时流式进度、历史记录与人工对比标签。请求固定使用所选账号，不会自动换号；测试会消耗对应账号的额度。",
+      "en": "Multi-account Codex evaluations inside Magpie with live streaming progress, persistent history, candy benchmark, numeric fingerprinting, pelican artwork, and custom prompts. Requests stay pinned to selected accounts and consume quota."
     },
     "page": {
       "title": "Codex Eval",

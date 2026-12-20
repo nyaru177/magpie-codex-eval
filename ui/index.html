@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant">
+<html lang="zh-Hans">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -8,79 +8,143 @@
   <link rel="stylesheet" href="./style.css">
 </head>
 <body>
-  <div class="app">
+  <div class="shell">
     <header class="topbar">
-      <div class="brand">
-        <img src="./icon.svg" alt="" width="42" height="42">
-        <div>
-          <h1 data-i18n="title">Codex 降智測試</h1>
-          <p data-i18n="subtitle">在 Magpie 裡逐帳號測試模型表現</p>
+      <div class="topbar-left">
+        <div class="brand">
+          <img src="./icon.svg" alt="" width="24" height="24">
+          <span class="brand-name" data-i18n="title">Codex Eval</span>
         </div>
+        <nav class="nav-tabs" role="tablist" aria-label="Views">
+          <button type="button" class="nav-tab active" data-view="workbench" role="tab" aria-selected="true" data-i18n="navWorkbench">工作台</button>
+          <button type="button" class="nav-tab" data-view="history" role="tab" aria-selected="false">
+            <span data-i18n="navHistory">历史记录</span>
+            <span id="history-badge" class="nav-count">0</span>
+          </button>
+        </nav>
       </div>
-      <div class="top-actions">
-        <label class="lang-label">
-          <span data-i18n="language">介面語言</span>
-          <select id="language" aria-label="Language">
-            <option value="zh-Hant">繁體中文</option>
-            <option value="zh-Hans">简体中文</option>
-            <option value="en">English</option>
-          </select>
-        </label>
-        <button id="refresh" class="btn ghost" type="button" data-i18n="refresh">重新整理</button>
-        <span id="status" class="status" role="status" data-i18n="ready">就緒</span>
+      <div class="topbar-right">
+        <button id="active-pill" type="button" class="pill-live" hidden></button>
+        <div id="bank-pill" class="bank-pill" title="Dubias fingerprint bank">
+          <span class="bank-dot" aria-hidden="true"></span>
+          <span id="bank-pill-text" class="mono">—</span>
+          <button id="bank-refresh-btn" type="button" class="icon-btn xs" aria-label="Update fingerprint bank"></button>
+        </div>
+        <button id="theme-btn" type="button" class="icon-btn" aria-label="Toggle theme"></button>
+        <select id="language" class="lang-select" aria-label="Language">
+          <option value="zh-Hans">简体中文</option>
+          <option value="zh-Hant">繁體中文</option>
+          <option value="en">English</option>
+        </select>
+        <button id="refresh" type="button" class="icon-btn" aria-label="Refresh"></button>
       </div>
     </header>
 
-    <main class="layout">
-      <aside class="panel setup">
-        <section>
-          <h2 data-i18n="targetSection">測試對象</h2>
-          <label for="account" data-i18n="account">帳號</label>
-          <select id="account"></select>
-          <div id="account-meta" class="meta"></div>
-          <label for="model" data-i18n="model">模型</label>
-          <select id="model"></select>
-          <p id="model-hint" class="hint"></p>
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+    <!-- WORKBENCH VIEW -->
+    <main id="view-workbench" class="workbench">
+      <aside class="rail" aria-label="Configuration">
+        <section class="rail-section accounts-section">
+          <div class="section-head">
+            <h2 data-i18n="accountsTitle">测试账号</h2>
+            <span id="selected-count" class="mono muted-xs">0/0</span>
+          </div>
+          <div id="provider-chips" class="chip-row"></div>
+          <div class="search-wrap">
+            <span id="search-ico" class="search-ico"></span>
+            <input id="account-search" type="search" data-i18n-placeholder="searchAccounts" placeholder="筛选邮箱 / 名称…" autocomplete="off">
+          </div>
+          <div class="quick-row">
+            <button id="pick-enabled" type="button" class="link-btn" data-i18n="selectEnabled">全选启用</button>
+            <button id="pick-all" type="button" class="link-btn" data-i18n="selectAll">全选</button>
+            <button id="pick-none" type="button" class="link-btn" data-i18n="selectNone">清空</button>
+          </div>
+          <div id="account-list" class="account-list" role="group" aria-label="Accounts"></div>
         </section>
 
-        <section>
-          <h2 data-i18n="testSection">測試項目</h2>
-          <div class="tabs" role="group" aria-label="Tests">
-            <button type="button" class="tab active" data-test="candy" aria-pressed="true" data-i18n="candy">糖果題</button>
-            <button type="button" class="tab" data-test="fingerprint" aria-pressed="false" data-i18n="fingerprint">指紋檢測</button>
-            <button type="button" class="tab" data-test="pelican" aria-pressed="false" data-i18n="pelican">畫鵜鶘</button>
+        <section class="rail-section">
+          <div class="section-head">
+            <label for="model" class="field-title" data-i18n="modelLabel">模型</label>
+            <span id="model-coverage" class="mono muted-xs"></span>
           </div>
-          <div id="fingerprint-bank" class="bank-strip" hidden>
-            <span class="bank-dot" aria-hidden="true"></span>
-            <span id="bank-text" class="bank-text"></span>
-            <button id="bank-update" class="btn ghost small" type="button" data-i18n="updateBank">更新參考庫</button>
-            <span id="bank-note" class="bank-note" role="status"></span>
+          <select id="model"></select>
+        </section>
+
+        <section class="rail-section">
+          <div class="section-head">
+            <h2 data-i18n="testTitle">测试项目</h2>
           </div>
-          <div class="options">
-            <label id="runs-field">
-              <span data-i18n="runs">測試次數</span>
-              <select id="runs"></select>
-            </label>
-            <label id="variant-field" hidden>
-              <span data-i18n="variant">圖片版本</span>
-              <select id="variant">
-                <option value="original" data-i18n="original">原版</option>
-                <option value="all-in-one" data-i18n="combined">多合一版</option>
-              </select>
-            </label>
-            <label id="effort-field">
-              <span data-i18n="effort">推理強度</span>
+          <div class="segmented" role="group" aria-label="Test type">
+            <button type="button" class="seg-btn active" data-test="pelican" data-i18n="pelican">画鹈鹕</button>
+            <button type="button" class="seg-btn" data-test="candy" data-i18n="candy">糖果题</button>
+            <button type="button" class="seg-btn" data-test="fingerprint" data-i18n="fingerprint">指纹检测</button>
+            <button type="button" class="seg-btn" data-test="custom" data-i18n="custom">自定义</button>
+          </div>
+
+          <div id="variant-field" class="sub-field">
+            <label for="variant" data-i18n="variant">版本</label>
+            <select id="variant">
+              <option value="original" data-i18n="original">原版 HTML</option>
+              <option value="all-in-one" data-i18n="combined">多合一 SVG</option>
+            </select>
+          </div>
+
+          <div id="runs-field" class="sub-field" hidden>
+            <label for="runs" data-i18n="runs">轮数</label>
+            <select id="runs"></select>
+          </div>
+
+          <div id="fp-field" class="sub-field fp-box" hidden>
+            <div class="fp-box-row">
+              <span id="fp-box-meta" class="mono muted-xs">—</span>
+              <button id="fp-update-btn" type="button" class="btn-ghost xs" data-i18n="bankUpdate">更新指纹库</button>
+            </div>
+            <div id="fp-box-note" class="fp-note" hidden></div>
+          </div>
+
+          <div id="custom-field" class="sub-field" hidden>
+            <div class="section-head">
+              <label for="custom-prompt" class="field-title" data-i18n="customPromptLabel">提示词</label>
+              <div id="preset-chips" class="preset-chips"></div>
+            </div>
+            <textarea id="custom-prompt" rows="3" data-i18n-placeholder="customPromptPlaceholder" placeholder="输入要同时发给所有选中账号的消息…"></textarea>
+          </div>
+
+          <div class="param-grid">
+            <label id="effort-field" class="param">
+              <span data-i18n="effort">推理强度</span>
               <select id="effort">
-                <option value="" data-i18n="defaultEffort">預設</option>
+                <option value="" data-i18n="defaultEffort">默认</option>
                 <option value="minimal" data-i18n="minimal">最低</option>
                 <option value="low" data-i18n="low">低</option>
                 <option value="medium" data-i18n="medium">中</option>
                 <option value="high" data-i18n="high">高</option>
-                <option value="xhigh" data-i18n="xhigh">極高</option>
+                <option value="xhigh" data-i18n="xhigh">极高</option>
               </select>
             </label>
-            <label>
-              <span data-i18n="requestMode">請求模式</span>
+            <label class="param">
+              <span data-i18n="concurrency">并发上限</span>
+              <select id="concurrency">
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="3" selected>3</option>
+                <option value="4">4</option>
+                <option value="5">5</option>
+                <option value="6">6</option>
+              </select>
+            </label>
+            <label class="param">
+              <span data-i18n="stagger">错峰间隔</span>
+              <select id="stagger">
+                <option value="0" data-i18n="staggerNone">无 (0s)</option>
+                <option value="2000">2s</option>
+                <option value="5000">5s</option>
+                <option value="15000">15s</option>
+              </select>
+            </label>
+            <label class="param">
+              <span data-i18n="requestMode">协议</span>
               <select id="requestMode">
                 <option value="responses" data-i18n="responses">Responses API</option>
                 <option value="chat" data-i18n="chat">Chat Completions</option>
@@ -89,56 +153,73 @@
           </div>
         </section>
 
-        <div class="actions">
-          <button id="start" class="btn primary" type="button" data-i18n="start">開始測試</button>
-          <button id="cancel" class="btn" type="button" data-i18n="cancel" disabled>取消</button>
+        <div class="rail-footer">
+          <button id="start" type="button" class="btn-primary"></button>
+          <p class="rail-hint" data-i18n="startHint">可同时发起多个测试批次，互不阻塞；请求固定使用各账号，不自动换号。</p>
         </div>
-        <p class="hint pin-hint" data-i18n="pinHint">測試固定使用所選帳號，失敗不會自動換號。每次請求會消耗該帳號的額度。</p>
       </aside>
 
-      <section class="content">
+      <section class="stage" aria-label="Results stage">
         <div id="notice" class="notice" role="alert" hidden></div>
-        <div class="kpis">
-          <article class="panel kpi">
-            <div class="kpi-label" data-i18n="verdict">測試判定</div>
-            <div class="kpi-value" id="verdict">—</div>
-          </article>
-          <article class="panel kpi">
-            <div class="kpi-label" id="metric-label" data-i18n="accuracy">正確率</div>
-            <div class="kpi-value" id="metric">—</div>
-          </article>
-          <article class="panel kpi">
-            <div class="kpi-label" id="sample-label" data-i18n="validAnswers">有效回答</div>
-            <div class="kpi-value" id="sample">—</div>
-          </article>
-        </div>
-
-        <section class="panel chart-panel" aria-labelledby="chart-title">
-          <div class="panel-head">
-            <h2 id="chart-title" data-i18n="answerBreakdown">作答分布</h2>
-            <span id="route" class="route" hidden></span>
-          </div>
-          <div id="axis" class="axis" aria-hidden="true" hidden>
-            <span>0%</span><span>25%</span><span>50%</span><span>75%</span><span>100%</span>
-          </div>
-          <div id="chart" class="chart" hidden></div>
-          <div id="empty" class="empty">
-            <div class="empty-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-            <span data-i18n="waitingChart">完成測試後顯示圖表</span>
-          </div>
-          <div id="preview-wrap" class="preview-wrap" hidden>
-            <iframe id="preview" title="Model-generated HTML or SVG" sandbox></iframe>
-          </div>
-          <p id="notes" class="notes" hidden></p>
-        </section>
-
-        <details class="panel details" id="details" hidden>
-          <summary data-i18n="rawDetails">原始明細</summary>
-          <div id="raw" class="raw"></div>
-        </details>
+        <div id="run-strip" class="run-strip" hidden></div>
+        <div id="stage-body"></div>
       </section>
     </main>
+
+    <!-- HISTORY VIEW -->
+    <main id="view-history" class="history-view" hidden>
+      <div id="history-list-wrap">
+        <div class="history-toolbar">
+          <div class="history-filters">
+            <div id="history-test-chips" class="chip-row"></div>
+            <select id="history-account-filter" aria-label="Filter by account"></select>
+            <select id="history-tag-filter" aria-label="Filter by tag"></select>
+            <div class="search-wrap compact">
+              <span id="history-search-ico" class="search-ico"></span>
+              <input id="history-search" type="search" data-i18n-placeholder="historySearch" placeholder="搜索模型 / 邮箱 / 提示词…" autocomplete="off">
+            </div>
+          </div>
+          <div class="history-actions">
+            <span id="history-count-label" class="mono muted-xs"></span>
+            <button id="history-export" type="button" class="btn-ghost sm" data-i18n="historyExportAll">导出全部</button>
+            <button id="history-clear" type="button" class="btn-ghost sm danger" data-i18n="historyClear">清空历史</button>
+          </div>
+        </div>
+        <div id="history-list" class="history-list"></div>
+      </div>
+      <div id="history-detail-wrap" hidden>
+        <div class="history-detail-bar">
+          <button id="history-back" type="button" class="btn-ghost sm"></button>
+          <span id="history-detail-meta" class="mono muted-xs"></span>
+        </div>
+        <div id="history-detail-body"></div>
+      </div>
+    </main>
   </div>
+
+  <!-- Lightbox / Code Inspector Modal -->
+  <div id="modal-backdrop" class="modal-backdrop" hidden>
+    <div id="modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-head">
+        <div class="modal-title-group">
+          <h3 id="modal-title"></h3>
+          <span id="modal-subtitle" class="mono muted-xs"></span>
+        </div>
+        <div class="modal-controls">
+          <div id="modal-nav" class="modal-nav" hidden>
+            <button id="modal-prev" type="button" class="icon-btn" aria-label="Previous"></button>
+            <span id="modal-pos" class="mono muted-xs"></span>
+            <button id="modal-next" type="button" class="icon-btn" aria-label="Next"></button>
+          </div>
+          <button id="modal-mode-btn" type="button" class="btn-ghost sm" hidden></button>
+          <button id="modal-copy-btn" type="button" class="btn-ghost sm" hidden></button>
+          <button id="modal-close" type="button" class="icon-btn" aria-label="Close"></button>
+        </div>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
   <script type="module" src="./app.mjs"></script>
 </body>
 </html>
