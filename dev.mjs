@@ -17,12 +17,23 @@ svg{width:88%;height:88%;max-width:340px}
 .tag{position:absolute;bottom:8px;right:10px;font:600 11px/1 system-ui;color:#475569;opacity:.8}
 </style></head><body><div class="scene"><svg viewBox="0 0 300 190" role="img" aria-label="Demo pelican"><rect x="18" y="152" width="264" height="5" rx="2.5" fill="#cbd5e1"/><g class="wheel"><circle cx="106" cy="138" r="34" fill="none" stroke="${accent}" stroke-width="6"/><circle cx="206" cy="138" r="34" fill="none" stroke="${accent}" stroke-width="6"/><path d="M106 138 L160 84 L206 138 L142 138 Z" fill="none" stroke="${accent}" stroke-width="5.5" stroke-linejoin="round"/></g><ellipse cx="148" cy="80" rx="42" ry="26" fill="#ffffff" stroke="#0f172a" stroke-width="4.5"/><path d="M184 78 L244 89 L184 99 Z" fill="#f59e0b" stroke="#0f172a" stroke-width="4.5" stroke-linejoin="round"/><circle cx="169" cy="74" r="4" fill="#0f172a"/><path d="M126 78 Q146 54 172 64" fill="none" stroke="#0f172a" stroke-width="4.5" stroke-linecap="round"/></svg><span class="tag">${label}</span></div></body></html>`;
 
+const A6API_MODELS = [
+  'gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-5.5', 'gpt-4o-mini',
+  'claude-opus-4-8', 'claude-sonnet-5', 'gemini-2.5-pro', 'gemini-2.5-flash',
+  'deepseek-v4-pro', 'deepseek-v4.1-flash-1017', 'deepseek-v3.2',
+  'grok-4.6', 'grok-4.3', 'kimi-k3', 'kimi-k2.7-code',
+  'glm-5.4', 'glm-5', 'qwen3.8-27b', 'qwen3.6-27b',
+];
+const GOOGLE_MODELS = ['gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-3.7-flash', 'gemini-4-neon', 'gemini-4-carbon', 'gemini-4-helium'];
+
 const ACCOUNTS = [
   { provider: 'codex', providerName: 'ChatGPT', id: 'seat-a', pin: 'codex/seat-a', kind: 'account', label: 'alpha.ops@icloud.com', user: 'alpha.ops@icloud.com', plan: 'plus', on: true, models: ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.1-terra'] },
   { provider: 'codex', providerName: 'ChatGPT', id: 'seat-b', pin: 'codex/seat-b', kind: 'account', label: 'beta.team@gmail.com', user: 'beta.team@gmail.com', plan: 'team', on: true, models: ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.1-terra'] },
   { provider: 'codex', providerName: 'ChatGPT', id: 'seat-c', pin: 'codex/seat-c', kind: 'account', label: 'gamma.dev@icloud.com', user: 'gamma.dev@icloud.com', plan: 'plus', on: true, models: ['gpt-6.3-astra', 'gpt-6.2-sol'] },
   { provider: 'codex', providerName: 'ChatGPT', id: 'seat-d', pin: 'codex/seat-d', kind: 'account', label: 'delta.spent@icloud.com', user: 'delta.spent@icloud.com', plan: 'plus', on: true, models: ['gpt-6.3-astra', 'gpt-6.2-sol'] },
   { provider: 'codex', providerName: 'ChatGPT', id: 'seat-e', pin: 'codex/seat-e', kind: 'account', label: 'epsilon.off@gmail.com', user: 'epsilon.off@gmail.com', plan: 'pro', on: false, models: ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.1-terra'] },
+  { provider: 'a6api', providerName: 'a6api', id: 'k-a6', pin: 'a6api/k-a6', kind: 'key', label: 'sk-e…tS2z', user: '', plan: '', on: true, models: A6API_MODELS },
+  { provider: 'google', providerName: 'Google Gemini', id: 'k-gg', pin: 'google/k-gg', kind: 'key', label: 'AQ.A…cLLg', user: '', plan: '', on: false, models: GOOGLE_MODELS },
 ];
 
 const QUOTA_USED = new Map([
@@ -75,7 +86,7 @@ const magpie = http.createServer(async (req, res) => {
   }
   if (url.pathname === '/v1/magpie/quotas') {
     return sendJson(res, {
-      data: ACCOUNTS.map((a) => {
+      data: ACCOUNTS.filter((a) => a.kind === 'account').map((a) => {
         const used = QUOTA_USED.get(a.pin) ?? 0;
         return {
           provider: a.provider,

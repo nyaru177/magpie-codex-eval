@@ -19,6 +19,7 @@ const state = {
   customPresets: [],
   providerFilter: 'all',
   accountSearch: '',
+  modelSearch: '',
   selectedPins: new Set(),
   fingerprint: null,
   fingerprintBusy: false,
@@ -252,6 +253,7 @@ function renderStaticChrome() {
     node.placeholder = t(node.dataset.i18nPlaceholder);
   }
   $('search-ico').innerHTML = ICONS.search;
+  $('model-search-ico').innerHTML = ICONS.search;
   $('history-search-ico').innerHTML = ICONS.search;
   $('refresh').innerHTML = ICONS.refresh;
   $('refresh').title = t('refreshCatalog');
@@ -345,33 +347,53 @@ function filteredAccounts() {
   });
 }
 
-function renderProviderChips() {
-  const wrap = $('provider-chips');
-  wrap.replaceChildren();
-  const seen = new Map();
-  for (const acct of state.accounts) {
-    if (!seen.has(acct.provider)) seen.set(acct.provider, acct.providerName || acct.provider);
+function sortedProviderGroups(accounts) {
+  const groups = new Map();
+  for (const acct of accounts) {
+    if (!groups.has(acct.provider)) {
+      groups.set(acct.provider, {
+        provider: acct.provider,
+        name: acct.providerName || acct.provider,
+        rows: [],
+      });
+    }
+    groups.get(acct.provider).rows.push(acct);
   }
-  if (seen.size <= 1) {
-    wrap.hidden = true;
+  const list = [...groups.values()];
+  for (const g of list) {
+    g.hasOn = g.rows.some((r) => r.on);
+    g.hasModels = g.rows.some((r) => (r.models || []).length > 0);
+    g.rows.sort((a, b) => {
+      if (a.on !== b.on) return a.on ? -1 : 1;
+      return a.label.localeCompare(b.label);
+    });
+  }
+  list.sort((a, b) => {
+    if (a.provider === 'codex' && b.provider !== 'codex') return -1;
+    if (b.provider === 'codex' && a.provider !== 'codex') return 1;
+    const aTier = a.hasOn && a.hasModels ? 0 : a.hasModels ? 1 : 2;
+    const bTier = b.hasOn && b.hasModels ? 0 : b.hasModels ? 1 : 2;
+    if (aTier !== bTier) return aTier - bTier;
+    return a.name.localeCompare(b.name);
+  });
+  return list;
+}
+
+function renderProviderChips() {
+  const select = $('provider-filter');
+  if (!select) return;
+  const groups = sortedProviderGroups(state.accounts);
+  if (groups.length <= 1) {
+    select.hidden = true;
     return;
   }
-  wrap.hidden = false;
-  wrap.append(el('button', {
-    type: 'button',
-    class: `chip${state.providerFilter === 'all' ? ' active' : ''}`,
-    text: `${t('allProviders')} (${state.accounts.length})`,
-    onclick: () => { state.providerFilter = 'all'; renderProviderChips(); renderAccountList(); },
-  }));
-  for (const [provider, name] of seen) {
-    const count = state.accounts.filter((a) => a.provider === provider).length;
-    wrap.append(el('button', {
-      type: 'button',
-      class: `chip${state.providerFilter === provider ? ' active' : ''}`,
-      text: `${name} (${count})`,
-      onclick: () => { state.providerFilter = provider; renderProviderChips(); renderAccountList(); },
-    }));
+  select.hidden = false;
+  select.replaceChildren();
+  select.add(new Option(t('allProvidersOption', { n: state.accounts.length }), 'all'));
+  for (const g of groups) {
+    select.add(new Option(`${g.name} · ${g.rows.length}`, g.provider));
   }
+  select.value = groups.some((g) => g.provider === state.providerFilter) ? state.providerFilter : 'all';
 }
 
 function renderAccountList() {
@@ -389,61 +411,89 @@ function renderAccountList() {
     return;
   }
 
-  const sorted = [...rows].sort((a, b) => {
-    if (a.provider !== b.provider) return a.provider.localeCompare(b.provider);
-    if (a.on !== b.on) return a.on ? -1 : 1;
-    return a.label.localeCompare(b.label);
-  });
+  const groups = sortedProviderGroups(rows);
+  const showGroupHeaders = groups.length > 1 || (groups.length === 1 && state.providerFilter !== 'all');
 
-  for (const acct of sorted) {
-    const checked = state.selectedPins.has(acct.pin);
-    const w5h = acct.quota?.w5h;
-    const rem = w5h?.remaining;
-    const isEmpty = typeof rem === 'number' && rem <= 0;
-    const isLow = typeof rem === 'number' && rem > 0 && rem <= 15;
+  for (const group of groups) {
+    if (showGroupHeaders) {
+      const groupPins = group.rows.map((r) => r.pin);
+      const exactMatch = groupPins.length > 0 && state.selectedPins.size === groupPins.length && groupPins.every((p) => state.selectedPins.has(p));
+      list.append(el('div', { class: 'provider-group-head' },
+        el('span', { class: 'provider-group-title', title: group.provider, text: `${group.name} · ${group.rows.length}` }),
+        el('button', {
+          type: 'button',
+          class: 'provider-group-btn',
+          text: exactMatch ? t('selectNone') : t('selectGroup'),
+          onclick: (e) => {
+            e.stopPropagation();
+            if (exactMatch) state.selectedPins.clear();
+            else state.selectedPins = new Set(groupPins);
+            state.modelSearch = '';
+            if ($('model-search')) $('model-search').value = '';
+            renderAccountList();
+            renderModels();
+            updateStartButton();
+            savePrefs();
+          },
+        }),
+      ));
+    }
 
-    const quotaNode = typeof rem === 'number'
-      ? el('div', { class: 'acct-quota', title: w5h?.resetsAt ? `5h resets ${fmtTime(Date.parse(w5h.resetsAt))}` : '' },
-          el('span', { class: `acct-quota-text${isEmpty ? ' empty' : isLow ? ' low' : ''}`, text: `${Math.round(rem)}%` }),
-          el('div', { class: 'quota-bar' },
-            el('i', { class: isEmpty ? 'empty' : isLow ? 'low' : '', style: `width:${Math.max(0, Math.min(100, rem))}%` }),
+    for (const acct of group.rows) {
+      const checked = state.selectedPins.has(acct.pin);
+      const w5h = acct.quota?.w5h;
+      const rem = w5h?.remaining;
+      const isEmpty = typeof rem === 'number' && rem <= 0;
+      const isLow = typeof rem === 'number' && rem > 0 && rem <= 15;
+      const modelCount = (acct.models || []).length;
+
+      const rightNode = typeof rem === 'number'
+        ? el('div', { class: 'acct-quota', title: w5h?.resetsAt ? `5h resets ${fmtTime(Date.parse(w5h.resetsAt))}` : '' },
+            el('span', { class: `acct-quota-text${isEmpty ? ' empty' : isLow ? ' low' : ''}`, text: `${Math.round(rem)}%` }),
+            el('div', { class: 'quota-bar' },
+              el('i', { class: isEmpty ? 'empty' : isLow ? 'low' : '', style: `width:${Math.max(0, Math.min(100, rem))}%` }),
+            ),
+          )
+        : el('div', { class: 'acct-quota' },
+            el('span', { class: `acct-models-pill${modelCount === 0 ? ' empty' : ''}`, text: t('modelsCount', { n: modelCount }) }),
+          );
+
+      const row = el('label', {
+        class: `acct-row${checked ? ' selected' : ''}${(!acct.on || isEmpty) ? ' dim' : ''}`,
+      },
+        el('input', {
+          type: 'checkbox',
+          checked,
+          onchange: (e) => {
+            if (e.target.checked) state.selectedPins.add(acct.pin);
+            else state.selectedPins.delete(acct.pin);
+            row.classList.toggle('selected', e.target.checked);
+            $('selected-count').textContent = t('selectedCount', { n: state.selectedPins.size, total: state.accounts.length });
+            renderModels();
+            updateStartButton();
+            savePrefs();
+          },
+        }),
+        el('div', { class: 'acct-info' },
+          el('div', { class: 'acct-name', title: acct.pin, text: acct.label }),
+          el('div', { class: 'acct-sub' },
+            el('span', { class: `state-dot ${acct.on ? 'on' : 'off'}` }),
+            el('span', { text: acct.on ? t('accountOn') : t('accountOff') }),
+            acct.plan ? el('span', { class: 'mini-tag', text: acct.plan }) : el('span', { class: 'mini-tag', text: acct.kind === 'key' ? t('kindKey') : t('kindAccount') }),
+            isEmpty ? el('span', { style: 'color:var(--bad);font-weight:600', text: t('quotaEmpty') }) : null,
           ),
-        )
-      : el('div', { class: 'acct-quota' }, el('span', { class: 'muted-xs mono', text: '—' }));
-
-    const row = el('label', {
-      class: `acct-row${checked ? ' selected' : ''}${(!acct.on || isEmpty) ? ' dim' : ''}`,
-    },
-      el('input', {
-        type: 'checkbox',
-        checked,
-        onchange: (e) => {
-          if (e.target.checked) state.selectedPins.add(acct.pin);
-          else state.selectedPins.delete(acct.pin);
-          row.classList.toggle('selected', e.target.checked);
-          $('selected-count').textContent = t('selectedCount', { n: state.selectedPins.size, total: state.accounts.length });
-          renderModels();
-          updateStartButton();
-          savePrefs();
-        },
-      }),
-      el('div', { class: 'acct-info' },
-        el('div', { class: 'acct-name', title: acct.pin, text: acct.label }),
-        el('div', { class: 'acct-sub' },
-          el('span', { class: `state-dot ${acct.on ? 'on' : 'off'}` }),
-          el('span', { text: acct.on ? t('accountOn') : t('accountOff') }),
-          acct.plan ? el('span', { class: 'mini-tag', text: acct.plan }) : el('span', { class: 'mini-tag', text: acct.kind === 'key' ? t('kindKey') : t('kindAccount') }),
-          isEmpty ? el('span', { style: 'color:var(--bad);font-weight:600', text: t('quotaEmpty') }) : null,
         ),
-      ),
-      quotaNode,
-    );
-    list.append(row);
+        rightNode,
+      );
+      list.append(row);
+    }
   }
 }
 
 function renderModels() {
   const select = $('model');
+  const searchWrap = $('model-search-wrap');
+  const noteEl = $('model-note');
   const prev = select.value || loadPrefs().model || '';
   const selectedAccounts = state.accounts.filter((a) => state.selectedPins.has(a.pin));
   const pool = selectedAccounts.length > 0 ? selectedAccounts : state.accounts;
@@ -454,17 +504,27 @@ function renderModels() {
     }
   }
   const catalog = new Map(state.models.map((m) => [m.id, m]));
-  const ids = [...counts.keys()].sort((a, b) => {
+  const allIds = [...counts.keys()].sort((a, b) => {
     const ca = counts.get(a);
     const cb = counts.get(b);
     if (ca !== cb) return cb - ca;
     return a.localeCompare(b);
   });
 
+  if (searchWrap) searchWrap.hidden = allIds.length <= 15;
+  const query = allIds.length > 15 ? state.modelSearch.trim().toLowerCase() : '';
+  const ids = query
+    ? allIds.filter((id) => {
+        const meta = catalog.get(id);
+        return id.toLowerCase().includes(query) || String(meta?.name || '').toLowerCase().includes(query);
+      })
+    : allIds;
+
   select.replaceChildren();
   if (ids.length === 0) {
     select.add(new Option(t('noModels'), ''));
     $('model-coverage').textContent = '';
+    if (noteEl) noteEl.hidden = true;
     updateStartButton();
     return;
   }
@@ -477,6 +537,12 @@ function renderModels() {
   }
   if (ids.includes(prev)) select.value = prev;
   else select.selectedIndex = 0;
+
+  const distinctProviders = new Set(selectedAccounts.map((a) => a.provider));
+  if (noteEl) {
+    noteEl.hidden = distinctProviders.size < 2;
+    noteEl.textContent = distinctProviders.size >= 2 ? t('crossProviderHint') : '';
+  }
 
   const updateCov = () => {
     const chosen = select.value;
@@ -1359,15 +1425,19 @@ async function loadCatalog() {
     state.customPresets = catalog.customPresets || [];
     if (catalog.fingerprint) state.fingerprint = catalog.fingerprint;
 
-    // Restore saved selection or default to enabled accounts with quota remaining.
+    // Restore saved selection or default to enabled codex accounts (never mix providers automatically).
     if (state.selectedPins.size === 0) {
       const saved = (loadPrefs().selectedPins || []).filter((p) => state.accounts.some((a) => a.pin === p));
       if (saved.length > 0) {
         state.selectedPins = new Set(saved);
       } else {
-        const auto = state.accounts.filter((a) => a.on && (a.quota?.w5h?.remaining ?? 100) > 0);
-        const fallback = auto.length > 0 ? auto : state.accounts.filter((a) => a.on).slice(0, 1);
-        state.selectedPins = new Set((fallback.length > 0 ? fallback : state.accounts.slice(0, 1)).map((a) => a.pin));
+        const groups = sortedProviderGroups(state.accounts);
+        const preferred = groups.find((g) => g.provider === 'codex' && g.hasOn) || groups.find((g) => g.hasOn && g.hasModels) || groups[0];
+        if (preferred) {
+          const withQuota = preferred.rows.filter((a) => a.on && (a.quota?.w5h?.remaining ?? 100) > 0);
+          const fallback = withQuota.length > 0 ? withQuota : preferred.rows.filter((a) => a.on);
+          state.selectedPins = new Set((fallback.length > 0 ? fallback : preferred.rows.slice(0, 1)).map((a) => a.pin));
+        }
       }
     } else {
       state.selectedPins = new Set([...state.selectedPins].filter((p) => state.accounts.some((a) => a.pin === p)));
@@ -1537,6 +1607,14 @@ function init() {
       renderRunStrip();
       renderWorkbenchStage(true);
     }
+  };
+  $('provider-filter').onchange = (e) => {
+    state.providerFilter = e.target.value || 'all';
+    renderAccountList();
+  };
+  $('model-search').oninput = (e) => {
+    state.modelSearch = e.target.value;
+    renderModels();
   };
   $('account-search').oninput = (e) => { state.accountSearch = e.target.value; renderAccountList(); };
   $('pick-enabled').onclick = () => {

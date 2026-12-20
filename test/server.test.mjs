@@ -240,3 +240,65 @@ test('canceling one item aborts only that account request', async () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('supports non-codex third-party API key providers pinned by X-Magpie-Account', async () => {
+  const dir = makeTempDir();
+  const seen = [];
+  const gateway = {
+    async listAccounts() {
+      return [
+        { pin: 'codex/u1', id: 'u1', label: 'ChatGPT User', provider: 'codex', providerName: 'ChatGPT', kind: 'account', plan: 'plus', on: true, models: ['codex/gpt-6.3-astra'] },
+        { pin: 'a6api/k-third', id: 'k-third', label: 'sk-e…tS2z', provider: 'a6api', providerName: 'a6api', kind: 'key', on: false, models: ['a6api/deepseek-v4-pro'] },
+      ];
+    },
+    async listQuotas() { return []; },
+    async listModels() {
+      return [
+        { id: 'codex/gpt-6.3-astra', name: 'GPT-6.3 Astra', provider: 'codex', efforts: ['low', 'high'] },
+        { id: 'a6api/deepseek-v4-pro', name: 'DeepSeek V4 Pro', provider: 'a6api', efforts: [] },
+      ];
+    },
+    async generate({ account, model, prompt }) {
+      seen.push({ pin: account.pin, model, prompt });
+      return {
+        text: '答案是 21',
+        reasoning: '',
+        usage: { inputTokens: 15, outputTokens: 6, reasoningTokens: 0 },
+        route: { provider: account.provider, model: model.split('/')[1] },
+        session: 'third-party-session-1',
+        ttftMs: 25,
+      };
+    },
+    async getRoute() {
+      return { pinned: 'a6api/k-third', provider: 'a6api', model: 'a6api/deepseek-v4-pro', served: true, status: 200, triesCount: 1, tries: [{ who: 'k-third', id: 'k-third', status: 200 }] };
+    },
+  };
+  const plugin = await startServer({ port: 0, historyDir: dir, gateway });
+  const base = plugin.url.replace(/\/$/, '');
+  try {
+    const token = await getToken(base);
+    const headers = { 'x-codex-eval-token': token, 'content-type': 'application/json' };
+    const started = await (await fetch(`${base}/api/run`, {
+      method: 'POST', headers,
+      body: JSON.stringify({ accounts: ['a6api/k-third'], model: 'a6api/deepseek-v4-pro', test: 'candy', runs: 1 }),
+    })).json();
+    const done = await waitForRun(base, token, started.id);
+    assert.equal(done.counts.completed, 1);
+    assert.equal(done.counts.passed, 1);
+    assert.equal(done.items[0].account.pin, 'a6api/k-third');
+    assert.equal(done.items[0].account.kind, 'key');
+    assert.equal(done.items[0].account.on, false);
+    assert.equal(done.items[0].quotaBefore, null);
+    assert.equal(done.items[0].routeCheck, 'verified');
+    assert.equal(seen[0].pin, 'a6api/k-third');
+    assert.equal(seen[0].model, 'a6api/deepseek-v4-pro');
+
+    await new Promise((r) => setTimeout(r, 60));
+    const hist = await (await fetch(`${base}/api/history?account=${encodeURIComponent('a6api/k-third')}`, { headers: { 'x-codex-eval-token': token } })).json();
+    assert.equal(hist.total, 1);
+    assert.equal(hist.items[0].model, 'a6api/deepseek-v4-pro');
+  } finally {
+    await plugin.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

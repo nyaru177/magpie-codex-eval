@@ -50,7 +50,7 @@
             <h2 data-i18n="accountsTitle">测试账号</h2>
             <span id="selected-count" class="mono muted-xs">0/0</span>
           </div>
-          <div id="provider-chips" class="chip-row"></div>
+          <select id="provider-filter" class="provider-select" aria-label="Filter by provider"></select>
           <div class="search-wrap">
             <span id="search-ico" class="search-ico"></span>
             <input id="account-search" type="search" data-i18n-placeholder="searchAccounts" placeholder="筛选邮箱 / 名称…" autocomplete="off">
@@ -68,7 +68,12 @@
             <label for="model" class="field-title" data-i18n="modelLabel">模型</label>
             <span id="model-coverage" class="mono muted-xs"></span>
           </div>
+          <div id="model-search-wrap" class="search-wrap model-search-wrap" hidden>
+            <span id="model-search-ico" class="search-ico"></span>
+            <input id="model-search" type="search" data-i18n-placeholder="modelSearchPlaceholder" placeholder="搜索模型 ID / 名称…" autocomplete="off">
+          </div>
           <select id="model"></select>
+          <p id="model-note" class="model-note" hidden></p>
         </section>
 
         <section class="rail-section">
