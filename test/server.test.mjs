@@ -302,3 +302,109 @@ test('supports non-codex third-party API key providers pinned by X-Magpie-Accoun
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('deleting runs syncs memory, history, previews, and SSE; running batch returns 409', async () => {
+  const dir = makeTempDir();
+  const magpie = await mockMagpie({ delayMs: 120 });
+  const plugin = await startServer({ port: 0, historyDir: dir, gatewayOptions: { gatewayUrl: magpie.url, apiKey: 'fixture-key', requestMode: 'responses' } });
+  const base = plugin.url.replace(/\/$/, '');
+  const sseAbort = new AbortController();
+  let sseText = '';
+  let sseReader = null;
+  try {
+    const token = await getToken(base);
+    const headers = { 'x-codex-eval-token': token, 'content-type': 'application/json' };
+
+    const pelicanStart = await (await fetch(`${base}/api/run`, {
+      method: 'POST', headers,
+      body: JSON.stringify({ account: 'codex/u1', model: 'codex/pelican-model', test: 'pelican', variant: 'original' }),
+    })).json();
+    const candyStart = await (await fetch(`${base}/api/run`, {
+      method: 'POST', headers,
+      body: JSON.stringify({ account: 'codex/u1', model: 'codex/gpt-6.1-sol', test: 'candy', runs: 1 }),
+    })).json();
+
+    // Deleting a running batch must return 409.
+    const runningDel = await fetch(`${base}/api/runs/${pelicanStart.id}`, { method: 'DELETE', headers });
+    assert.equal(runningDel.status, 409);
+
+    const [pelicanDone, candyDone] = await Promise.all([
+      waitForRun(base, token, pelicanStart.id),
+      waitForRun(base, token, candyStart.id),
+    ]);
+    await new Promise((r) => setTimeout(r, 80));
+    assert.ok(pelicanDone.previewId);
+
+    // Subscribe to SSE before deleting.
+    const sseRes = await fetch(`${base}/api/events?token=${token}`, { signal: sseAbort.signal });
+    assert.equal(sseRes.status, 200);
+    sseReader = sseRes.body.getReader();
+    const decoder = new TextDecoder();
+    const readPump = (async () => {
+      try {
+        while (true) {
+          const { value, done } = await sseReader.read();
+          if (done) break;
+          sseText += decoder.decode(value, { stream: true });
+        }
+      } catch { /* aborted */ }
+    })();
+
+    // Wait briefly so snapshot is consumed.
+    await new Promise((r) => setTimeout(r, 40));
+
+    // DELETE /api/runs/:id removes from memory, history, preview cache, and emits run:deleted.
+    const delPelican = await fetch(`${base}/api/runs/${pelicanDone.id}`, { method: 'DELETE', headers });
+    assert.equal(delPelican.status, 200);
+
+    const runsAfter1 = await (await fetch(`${base}/api/runs`, { headers })).json();
+    assert.equal(runsAfter1.runs.some((r) => r.id === pelicanDone.id), false);
+    const histAfter1 = await (await fetch(`${base}/api/history`, { headers })).json();
+    assert.equal(histAfter1.items.some((r) => r.id === pelicanDone.id), false);
+    const previewRes = await fetch(`${base}/api/preview/${pelicanDone.previewId}`, { headers });
+    assert.equal(previewRes.status, 404);
+
+    await new Promise((r) => setTimeout(r, 40));
+    assert.match(sseText, new RegExp(`event: run:deleted\\ndata: \\{"runId":"${pelicanDone.id}"\\}`));
+
+    // Deleting again returns 404.
+    const delAgain = await fetch(`${base}/api/runs/${pelicanDone.id}`, { method: 'DELETE', headers });
+    assert.equal(delAgain.status, 404);
+
+    // DELETE /api/history/:id also removes from /api/runs.
+    const delCandy = await fetch(`${base}/api/history/${candyDone.id}`, { method: 'DELETE', headers });
+    assert.equal(delCandy.status, 200);
+    const runsAfter2 = await (await fetch(`${base}/api/runs`, { headers })).json();
+    assert.equal(runsAfter2.runs.some((r) => r.id === candyDone.id), false);
+
+    // DELETE /api/history clears finished runs while keeping running ones.
+    const finished = await (await fetch(`${base}/api/run`, {
+      method: 'POST', headers,
+      body: JSON.stringify({ account: 'codex/u1', model: 'codex/gpt-6.1-sol', test: 'candy', runs: 1 }),
+    })).json();
+    await waitForRun(base, token, finished.id);
+    await new Promise((r) => setTimeout(r, 60));
+
+    const running = await (await fetch(`${base}/api/run`, {
+      method: 'POST', headers,
+      body: JSON.stringify({ account: 'codex/u2', model: 'codex/gpt-6.1-sol', test: 'candy', runs: 2 }),
+    })).json();
+
+    const clearRes = await fetch(`${base}/api/history`, { method: 'DELETE', headers });
+    assert.equal(clearRes.status, 200);
+    const runsAfterClear = await (await fetch(`${base}/api/runs`, { headers })).json();
+    assert.equal(runsAfterClear.runs.some((r) => r.id === finished.id), false);
+    assert.equal(runsAfterClear.runs.some((r) => r.id === running.id), true);
+    const histAfterClear = await (await fetch(`${base}/api/history`, { headers })).json();
+    assert.equal(histAfterClear.total, 0);
+
+    await waitForRun(base, token, running.id);
+    sseAbort.abort();
+    await readPump;
+  } finally {
+    sseAbort.abort();
+    await plugin.close();
+    await new Promise((resolve) => magpie.server.close(resolve));
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

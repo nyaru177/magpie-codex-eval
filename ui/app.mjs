@@ -498,17 +498,26 @@ function renderModels() {
   const selectedAccounts = state.accounts.filter((a) => state.selectedPins.has(a.pin));
   const pool = selectedAccounts.length > 0 ? selectedAccounts : state.accounts;
   const counts = new Map();
+  const acctOrder = new Map();
+  let orderIdx = 0;
   for (const acct of pool) {
     for (const id of acct.models || []) {
       counts.set(id, (counts.get(id) || 0) + 1);
+      if (!acctOrder.has(id)) acctOrder.set(id, orderIdx++);
     }
   }
   const catalog = new Map(state.models.map((m) => [m.id, m]));
+  const catalogIndex = new Map(state.models.map((m, idx) => [m.id, idx]));
+  const anyInCatalog = [...counts.keys()].some((id) => catalog.has(id));
   const allIds = [...counts.keys()].sort((a, b) => {
     const ca = counts.get(a);
     const cb = counts.get(b);
     if (ca !== cb) return cb - ca;
-    return a.localeCompare(b);
+    const inA = catalog.has(a);
+    const inB = catalog.has(b);
+    if (inA !== inB) return Number(inB) - Number(inA);
+    if (inA && inB) return (catalogIndex.get(a) ?? 0) - (catalogIndex.get(b) ?? 0);
+    return (acctOrder.get(a) ?? 0) - (acctOrder.get(b) ?? 0);
   });
 
   if (searchWrap) searchWrap.hidden = allIds.length <= 15;
@@ -532,7 +541,8 @@ function renderModels() {
     const meta = catalog.get(id);
     const count = counts.get(id);
     const prefix = selectedAccounts.length > 1 && count < selectedAccounts.length ? `[${count}/${selectedAccounts.length}] ` : '';
-    const label = meta && meta.name && meta.name !== id ? `${prefix}${meta.name} (${id})` : `${prefix}${id}`;
+    const suffix = anyInCatalog && !meta ? ` · ${t('modelUnticked')}` : '';
+    const label = meta && meta.name && meta.name !== id ? `${prefix}${meta.name} (${id})` : `${prefix}${id}${suffix}`;
     select.add(new Option(label, id));
   }
   if (ids.includes(prev)) select.value = prev;
@@ -598,11 +608,16 @@ function renderActivePill() {
   const pill = $('active-pill');
   if (n === 0) {
     pill.hidden = true;
+    pill.dataset.activeCount = '0';
     stopTicker();
     return;
   }
   pill.hidden = false;
-  pill.replaceChildren(el('span', { class: 'pulse-dot' }), t('activeRuns', { n }));
+  if (pill.dataset.activeCount !== String(n) || pill.dataset.activeLang !== state.language) {
+    pill.dataset.activeCount = String(n);
+    pill.dataset.activeLang = state.language;
+    pill.replaceChildren(el('span', { class: 'pulse-dot' }), t('activeRuns', { n }));
+  }
   startTicker();
 }
 
@@ -624,28 +639,121 @@ function stopTicker() {
 function renderRunStrip() {
   const strip = $('run-strip');
   const runs = sortedRuns();
-  if (runs.length === 0) { strip.hidden = true; return; }
+  if (runs.length === 0) {
+    strip.hidden = true;
+    strip.replaceChildren();
+    return;
+  }
   strip.hidden = false;
-  strip.replaceChildren();
-  for (const run of runs.slice(0, 12)) {
-    const isActive = run.id === state.activeRunId;
-    const dot = run.running
-      ? el('span', { class: 'pulse-dot' })
-      : el('span', { class: `state-dot ${run.status === 'completed' ? 'on' : 'off'}`, style: run.status === 'failed' ? 'background:var(--bad)' : run.status === 'partial' || run.status === 'canceled' ? 'background:var(--warn)' : '' });
-    const pill = el('button', {
-      type: 'button',
-      class: `run-pill${isActive ? ' active' : ''}`,
-      onclick: () => {
-        state.activeRunId = run.id;
-        renderRunStrip();
-        renderWorkbenchStage(true);
-      },
-    },
-      dot,
-      el('span', { text: testName(run.test) }),
-      el('span', { class: 'mono', text: `${run.progress?.completed ?? 0}/${run.progress?.total ?? run.items?.length ?? 0}` }),
-    );
-    strip.append(pill);
+  const visible = runs.slice(0, 12);
+  const keepIds = new Set(visible.map((r) => r.id));
+  const existing = new Map();
+  for (const child of [...strip.children]) {
+    const id = child.dataset?.runId;
+    if (!id || !keepIds.has(id)) child.remove();
+    else existing.set(id, child);
+  }
+  const delLabel = t('deleteRun');
+  visible.forEach((run, idx) => {
+    let group = existing.get(run.id);
+    if (!group) {
+      group = el('div', { class: 'run-pill-group', dataset: { runId: run.id } },
+        el('button', { type: 'button', class: 'run-pill', dataset: { action: 'select' } },
+          el('span', { dataset: { role: 'dot' } }),
+          el('span', { dataset: { role: 'name' } }),
+          el('span', { class: 'mono', dataset: { role: 'progress' } }),
+        ),
+        el('button', { type: 'button', class: 'run-pill-del', dataset: { action: 'delete' } }, iconEl('x')),
+      );
+    }
+    group.classList.toggle('active', run.id === state.activeRunId);
+    group.classList.toggle('has-del', !run.running);
+
+    const dot = group.querySelector('[data-role="dot"]');
+    if (dot) {
+      const nextClass = run.running ? 'pulse-dot' : `state-dot ${run.status === 'completed' ? 'on' : 'off'}`;
+      const nextBg = run.running ? '' : (run.status === 'failed' ? 'var(--bad)' : (run.status === 'partial' || run.status === 'canceled') ? 'var(--warn)' : '');
+      if (dot.className !== nextClass) dot.className = nextClass;
+      if (dot.style.background !== nextBg) dot.style.background = nextBg;
+    }
+
+    const nameEl = group.querySelector('[data-role="name"]');
+    const nextName = testName(run.test);
+    if (nameEl && nameEl.textContent !== nextName) nameEl.textContent = nextName;
+
+    const progEl = group.querySelector('[data-role="progress"]');
+    const nextProg = `${run.progress?.completed ?? 0}/${run.progress?.total ?? run.items?.length ?? 0}`;
+    if (progEl && progEl.textContent !== nextProg) progEl.textContent = nextProg;
+
+    const delBtn = group.querySelector('.run-pill-del');
+    if (delBtn) {
+      delBtn.hidden = Boolean(run.running);
+      if (delBtn.title !== delLabel) {
+        delBtn.title = delLabel;
+        delBtn.setAttribute('aria-label', delLabel);
+      }
+    }
+
+    if (strip.children[idx] !== group) {
+      strip.insertBefore(group, strip.children[idx] || null);
+    }
+  });
+}
+
+function applyRunDeleted(runId) {
+  const wasActive = state.activeRunId === runId;
+  const wasHistoryDetail = state.historyDetailRun?.id === runId;
+  state.runs.delete(runId);
+  if (wasActive) state.activeRunId = sortedRuns()[0]?.id || null;
+  if (wasHistoryDetail) state.historyDetailRun = null;
+  if (state.modal.open && state.modal.runId === runId) closeModal();
+  const prevLen = state.historyItems.length;
+  state.historyItems = state.historyItems.filter((row) => row.id !== runId);
+  if (state.historyItems.length < prevLen && state.historyTotal > 0) {
+    state.historyTotal--;
+    $('history-badge').textContent = String(state.historyTotal);
+  }
+  renderActivePill();
+  renderRunStrip();
+  if (state.view === 'workbench' && (wasActive || state.runs.size === 0)) {
+    renderWorkbenchStage(true);
+  } else if (state.view === 'history') {
+    renderHistoryView();
+  }
+  void loadHistory(true);
+}
+
+function applyRunsCleared(keptRunIds = []) {
+  const keep = new Set(keptRunIds);
+  for (const id of [...state.runs.keys()]) {
+    if (!keep.has(id)) state.runs.delete(id);
+  }
+  if (state.activeRunId && !state.runs.has(state.activeRunId)) {
+    state.activeRunId = sortedRuns()[0]?.id || null;
+  }
+  if (state.historyDetailRun && !keep.has(state.historyDetailRun.id)) {
+    state.historyDetailRun = null;
+  }
+  if (state.modal.open && state.modal.runId && !keep.has(state.modal.runId)) {
+    closeModal();
+  }
+  state.historyItems = [];
+  state.historyTotal = 0;
+  $('history-badge').textContent = '0';
+  renderActivePill();
+  renderRunStrip();
+  if (state.view === 'workbench') renderWorkbenchStage(true);
+  else renderHistoryView();
+  void loadHistory(true);
+}
+
+async function deleteRunRecord(runId) {
+  try {
+    await api(`/api/runs/${runId}`, { method: 'DELETE' });
+    applyRunDeleted(runId);
+    showToast(t('runDeleted'), 'ok');
+  } catch (err) {
+    showToast(err.message, 'error');
   }
 }
 
@@ -1036,6 +1144,10 @@ function buildRunView(run, { isHistory = false } = {}) {
           type: 'button', class: 'btn-ghost sm',
           onclick: () => downloadJson(`codex-eval-${run.test}-${run.id.slice(0, 8)}.json`, run),
         }, iconEl('download'), t('exportJson')),
+        !run.running ? el('button', {
+          type: 'button', class: 'btn-ghost sm danger',
+          onclick: () => { void deleteRunRecord(run.id); },
+        }, iconEl('trash'), t('deleteRun')) : null,
       ),
     ),
     run.customPrompt ? el('div', { class: 'prompt-preview', text: run.customPrompt }) : null,
@@ -1352,12 +1464,7 @@ function renderHistoryList() {
       el('div', { class: 'history-row-actions', onclick: (e) => e.stopPropagation() },
         el('button', {
           type: 'button', class: 'btn-ghost xs danger', title: t('historyDelete'),
-          onclick: async () => {
-            try {
-              await api(`/api/history/${row.id}`, { method: 'DELETE' });
-              void loadHistory();
-            } catch (err) { showToast(err.message, 'error'); }
-          },
+          onclick: () => { void deleteRunRecord(row.id); },
         }, iconEl('trash')),
       ),
     );
@@ -1469,11 +1576,28 @@ function connectEvents() {
   es.addEventListener('snapshot', (e) => {
     try {
       const { runs } = JSON.parse(e.data);
+      state.runs.clear();
       for (const run of runs || []) state.runs.set(run.id, run);
-      if (!state.activeRunId && (runs || []).length > 0) state.activeRunId = runs[0].id;
+      if (!state.activeRunId || !state.runs.has(state.activeRunId)) {
+        state.activeRunId = sortedRuns()[0]?.id || null;
+      }
       renderActivePill();
       renderRunStrip();
       if (state.view === 'workbench') renderWorkbenchStage(true);
+    } catch { /* ignore */ }
+  });
+
+  es.addEventListener('run:deleted', (e) => {
+    try {
+      const { runId } = JSON.parse(e.data);
+      if (runId) applyRunDeleted(runId);
+    } catch { /* ignore */ }
+  });
+
+  es.addEventListener('runs:cleared', (e) => {
+    try {
+      const { keptRunIds } = JSON.parse(e.data);
+      applyRunsCleared(keptRunIds || []);
     } catch { /* ignore */ }
   });
 
@@ -1633,6 +1757,21 @@ function init() {
     $(id).onchange = savePrefs;
   }
   $('start').onclick = () => { void startRun(); };
+  $('run-strip').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-action]');
+    const group = btn?.closest('[data-run-id]');
+    if (!btn || !group) return;
+    const runId = group.dataset.runId;
+    if (btn.dataset.action === 'select') {
+      if (state.activeRunId !== runId) {
+        state.activeRunId = runId;
+        renderRunStrip();
+        renderWorkbenchStage(true);
+      }
+    } else if (btn.dataset.action === 'delete') {
+      void deleteRunRecord(runId);
+    }
+  });
 
   // History controls
   $('history-back').onclick = () => { state.historyDetailRun = null; renderHistoryView(); };
@@ -1644,8 +1783,8 @@ function init() {
     if (!window.confirm(t('historyConfirmClear'))) return;
     try {
       await api('/api/history', { method: 'DELETE' });
-      state.historyDetailRun = null;
-      await loadHistory();
+      const kept = [...state.runs.values()].filter((r) => r.running).map((r) => r.id);
+      applyRunsCleared(kept);
     } catch (err) { showToast(err.message, 'error'); }
   };
 

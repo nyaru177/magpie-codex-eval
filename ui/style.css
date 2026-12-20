@@ -680,33 +680,67 @@ textarea { padding: 8px 10px; font-size: 12.5px; resize: vertical; min-height: 6
   overflow-x: auto;
   padding-bottom: 2px;
 }
+.run-pill-group {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  overflow: hidden;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+.run-pill-group:hover { border-color: var(--border-strong); }
+.run-pill-group.active {
+  border-color: var(--text);
+  box-shadow: var(--shadow-sm);
+}
 .run-pill {
   flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 7px;
-  height: 30px;
+  height: 100%;
   padding: 0 11px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   color: var(--text-2);
   line-height: 1;
   font-size: 12px;
   font-weight: 550;
   white-space: nowrap;
-  transition: border-color 120ms ease, background 120ms ease;
+  transition: color 120ms ease;
 }
-.run-pill:hover { border-color: var(--border-strong); color: var(--text); }
-.run-pill.active {
-  border-color: var(--text);
-  background: var(--surface);
+.run-pill-group.has-del .run-pill { padding-right: 7px; }
+.run-pill:hover { color: var(--text); }
+.run-pill-group.active .run-pill {
   color: var(--text);
   font-weight: 650;
-  box-shadow: var(--shadow-sm);
 }
 .run-pill .mono { font-size: 11px; color: var(--muted); }
+.run-pill-del {
+  flex: none;
+  width: 24px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-left: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 120ms ease, background 120ms ease, border-color 120ms ease;
+}
+.run-pill-del:hover {
+  background: var(--bad-bg);
+  color: var(--bad);
+  border-left-color: var(--bad-border);
+}
+.run-pill-del .ico svg { width: 12px; height: 12px; }
 
 /* Empty Stage */
 .empty-stage {
