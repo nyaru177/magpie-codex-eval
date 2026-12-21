@@ -184,3 +184,44 @@ test('inferTag maps fingerprint/candy verdicts, respects manual clear, and compu
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('prefs store persists sanitized UI preferences across store restarts', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'codex-eval-prefs-'));
+  try {
+    const store1 = createHistoryStore({ dataDir: dir });
+    assert.deepEqual(await store1.loadPrefs(), {});
+    const saved = await store1.savePrefs({
+      selectedPins: ['codex/u1', 'codex/u1', '  codex/u2  '],
+      providerFilter: 'codex',
+      model: 'codex/gpt-6.3-astra',
+      test: 'candy',
+      variant: 'invalid-variant',
+      runs: 99,
+      effort: 'low',
+      concurrency: 0,
+      stagger: '15000',
+      requestMode: 'chat',
+      customPrompt: 'hello',
+      secretToken: 'should-be-dropped',
+    });
+    assert.deepEqual(saved.selectedPins, ['codex/u1', 'codex/u2']);
+    assert.equal(saved.providerFilter, 'codex');
+    assert.equal(saved.model, 'codex/gpt-6.3-astra');
+    assert.equal(saved.test, 'candy');
+    assert.equal(saved.variant, undefined);
+    assert.equal(saved.runs, '10');
+    assert.equal(saved.effort, 'low');
+    assert.equal(saved.concurrency, '1');
+    assert.equal(saved.stagger, '15000');
+    assert.equal(saved.requestMode, 'chat');
+    assert.equal(saved.customPrompt, 'hello');
+    assert.equal('secretToken' in saved, false);
+
+    // Re-open store from disk.
+    const store2 = createHistoryStore({ dataDir: dir });
+    const reloaded = await store2.loadPrefs();
+    assert.deepEqual(reloaded, saved);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

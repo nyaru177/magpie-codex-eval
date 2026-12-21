@@ -6,7 +6,20 @@ let token = document.querySelector('meta[name="codex-eval-token"]')?.content || 
 let tokenRefreshPromise = null;
 const LANG_KEY = 'codex-eval-language';
 const THEME_KEY = 'codex-eval-theme';
-const PREF_KEY = 'codex-eval-prefs-v3';
+const PREF_KEY = 'codex-eval-prefs-v4';
+const DEFAULT_PREFS = {
+  model: 'codex/gpt-6.3-astra',
+  effort: 'low',
+  test: 'pelican',
+  variant: 'original',
+  runs: '1',
+  concurrency: '3',
+  stagger: '0',
+  requestMode: 'responses',
+  providerFilter: 'all',
+  customPrompt: '',
+  selectedPins: [],
+};
 const PREVIEW_CSP = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">`;
 
 const state = {
@@ -43,6 +56,9 @@ const state = {
   toastTimer: null,
   tickTimer: null,
   refreshing: false,
+  prefsReady: false,
+  savedPrefs: {},
+  prefsSaveTimer: null,
 };
 
 function t(key, vars = {}) {
@@ -74,21 +90,50 @@ function loadPrefs() {
   catch { return {}; }
 }
 
+function collectPrefs() {
+  return {
+    selectedPins: [...state.selectedPins],
+    providerFilter: state.providerFilter || 'all',
+    model: $('model').value || state.savedPrefs.model || DEFAULT_PREFS.model,
+    test: state.test,
+    variant: $('variant').value,
+    runs: $('runs').value,
+    effort: $('effort').value,
+    concurrency: $('concurrency').value,
+    stagger: $('stagger').value,
+    requestMode: $('requestMode').value,
+    customPrompt: $('custom-prompt').value,
+  };
+}
+
+function applyPrefsToControls(prefs = {}) {
+  const merged = { ...DEFAULT_PREFS, ...prefs };
+  state.test = ['pelican', 'candy', 'fingerprint', 'custom'].includes(merged.test) ? merged.test : DEFAULT_PREFS.test;
+  state.providerFilter = merged.providerFilter || 'all';
+  if ([...$('variant').options].some((o) => o.value === merged.variant)) $('variant').value = merged.variant;
+  if ([...$('runs').options].some((o) => o.value === String(merged.runs))) $('runs').value = String(merged.runs);
+  const effortVal = prefs.effort !== undefined ? String(prefs.effort) : DEFAULT_PREFS.effort;
+  if ([...$('effort').options].some((o) => o.value === effortVal)) $('effort').value = effortVal;
+  else $('effort').value = DEFAULT_PREFS.effort;
+  if ([...$('concurrency').options].some((o) => o.value === String(merged.concurrency))) $('concurrency').value = String(merged.concurrency);
+  if ([...$('stagger').options].some((o) => o.value === String(merged.stagger))) $('stagger').value = String(merged.stagger);
+  if ([...$('requestMode').options].some((o) => o.value === merged.requestMode)) $('requestMode').value = merged.requestMode;
+  $('custom-prompt').value = String(merged.customPrompt || '');
+  chooseTest(state.test, { persist: false });
+}
+
 function savePrefs() {
+  if (!state.prefsReady) return;
+  const payload = collectPrefs();
+  state.savedPrefs = payload;
   try {
-    localStorage.setItem(PREF_KEY, JSON.stringify({
-      selectedPins: [...state.selectedPins],
-      model: $('model').value,
-      test: state.test,
-      variant: $('variant').value,
-      runs: $('runs').value,
-      effort: $('effort').value,
-      concurrency: $('concurrency').value,
-      stagger: $('stagger').value,
-      requestMode: $('requestMode').value,
-      customPrompt: $('custom-prompt').value,
-    }));
+    localStorage.setItem(PREF_KEY, JSON.stringify(payload));
   } catch { /* sandboxed iframe may block localStorage */ }
+  clearTimeout(state.prefsSaveTimer);
+  state.prefsSaveTimer = setTimeout(() => {
+    state.prefsSaveTimer = null;
+    void api('/api/prefs', { method: 'PUT', body: JSON.stringify(payload) }).catch(() => {});
+  }, 250);
 }
 
 function resolveTheme() {
@@ -532,7 +577,7 @@ function renderModels() {
   const select = $('model');
   const searchWrap = $('model-search-wrap');
   const noteEl = $('model-note');
-  const prev = select.value || loadPrefs().model || '';
+  const prev = select.value || state.savedPrefs.model || DEFAULT_PREFS.model;
   const selectedAccounts = state.accounts.filter((a) => state.selectedPins.has(a.pin));
   const pool = selectedAccounts.length > 0 ? selectedAccounts : state.accounts;
   const counts = new Map();
@@ -584,6 +629,7 @@ function renderModels() {
     select.add(new Option(label, id));
   }
   if (ids.includes(prev)) select.value = prev;
+  else if (ids.includes(DEFAULT_PREFS.model)) select.value = DEFAULT_PREFS.model;
   else select.selectedIndex = 0;
 
   const distinctProviders = new Set(selectedAccounts.map((a) => a.provider));
@@ -614,7 +660,7 @@ function updateStartButton() {
   btn.replaceChildren(iconEl('play'), n > 0 ? t('startBtn', { n }) : t('startBtnEmpty'));
 }
 
-function chooseTest(test) {
+function chooseTest(test, { persist = true } = {}) {
   state.test = test;
   for (const btn of document.querySelectorAll('.seg-btn')) {
     btn.classList.toggle('active', btn.dataset.test === test);
@@ -624,7 +670,7 @@ function chooseTest(test) {
   $('fp-field').hidden = test !== 'fingerprint';
   $('custom-field').hidden = test !== 'custom';
   $('effort-field').hidden = test === 'fingerprint';
-  savePrefs();
+  if (persist) savePrefs();
 }
 
 // -----------------------------------------------------------------------------
@@ -1887,12 +1933,20 @@ async function loadCatalog() {
     state.customPresets = catalog.customPresets || [];
     if (catalog.fingerprint) state.fingerprint = catalog.fingerprint;
 
+    const isFirstLoad = !state.prefsReady;
+    if (isFirstLoad) {
+      const diskPrefs = catalog.prefs && typeof catalog.prefs === 'object' ? catalog.prefs : {};
+      state.savedPrefs = { ...DEFAULT_PREFS, ...loadPrefs(), ...diskPrefs };
+      applyPrefsToControls(state.savedPrefs);
+    }
+
     // Restore saved selection or default to enabled codex accounts (never mix providers automatically).
-    if (state.selectedPins.size === 0) {
-      const saved = (loadPrefs().selectedPins || []).filter((p) => state.accounts.some((a) => a.pin === p));
-      if (saved.length > 0) {
+    if (isFirstLoad || state.selectedPins.size === 0) {
+      const savedList = isFirstLoad ? state.savedPrefs.selectedPins : (state.savedPrefs.selectedPins || []);
+      const saved = (Array.isArray(savedList) ? savedList : []).filter((p) => state.accounts.some((a) => a.pin === p));
+      if (saved.length > 0 && state.selectedPins.size === 0) {
         state.selectedPins = new Set(saved);
-      } else {
+      } else if (state.selectedPins.size === 0) {
         const groups = sortedProviderGroups(state.accounts);
         const preferred = groups.find((g) => g.provider === 'codex' && g.hasOn) || groups.find((g) => g.hasOn && g.hasModels) || groups[0];
         if (preferred) {
@@ -1900,6 +1954,8 @@ async function loadCatalog() {
           const fallback = withQuota.length > 0 ? withQuota : preferred.rows.filter((a) => a.on);
           state.selectedPins = new Set((fallback.length > 0 ? fallback : preferred.rows.slice(0, 1)).map((a) => a.pin));
         }
+      } else {
+        state.selectedPins = new Set([...state.selectedPins].filter((p) => state.accounts.some((a) => a.pin === p)));
       }
     } else {
       state.selectedPins = new Set([...state.selectedPins].filter((p) => state.accounts.some((a) => a.pin === p)));
@@ -1911,6 +1967,7 @@ async function loadCatalog() {
     renderPresetChips();
     renderFingerprintUI();
     renderHistoryFilters();
+    if (isFirstLoad) state.prefsReady = true;
   } catch (err) {
     showNotice(`${t('catalogFailed')}：${err.message}`);
   } finally {
@@ -2071,15 +2128,8 @@ function init() {
 
   for (let i = 1; i <= 10; i++) $('runs').add(new Option(String(i), String(i)));
 
-  const prefs = loadPrefs();
-  if (['pelican', 'candy', 'fingerprint', 'custom'].includes(prefs.test)) state.test = prefs.test;
-  if (prefs.variant) $('variant').value = prefs.variant;
-  if (prefs.runs) $('runs').value = prefs.runs;
-  if (prefs.effort !== undefined) $('effort').value = prefs.effort;
-  if (prefs.concurrency) $('concurrency').value = prefs.concurrency;
-  if (prefs.stagger !== undefined) $('stagger').value = prefs.stagger;
-  if (prefs.requestMode) $('requestMode').value = prefs.requestMode;
-  if (prefs.customPrompt) $('custom-prompt').value = prefs.customPrompt;
+  state.savedPrefs = { ...DEFAULT_PREFS, ...loadPrefs() };
+  applyPrefsToControls(state.savedPrefs);
 
   for (const tab of document.querySelectorAll('.nav-tab')) {
     tab.onclick = () => switchView(tab.dataset.view);
@@ -2113,6 +2163,7 @@ function init() {
   $('provider-filter').onchange = (e) => {
     state.providerFilter = e.target.value || 'all';
     renderAccountList();
+    savePrefs();
   };
   $('model-search').oninput = (e) => {
     state.modelSearch = e.target.value;
@@ -2134,6 +2185,7 @@ function init() {
   for (const id of ['variant', 'runs', 'effort', 'concurrency', 'stagger', 'requestMode', 'custom-prompt']) {
     $(id).onchange = savePrefs;
   }
+  $('custom-prompt').oninput = savePrefs;
   $('start').onclick = () => { void startRun(); };
   $('run-strip').addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-action]');
@@ -2232,7 +2284,7 @@ function init() {
     }
   });
 
-  chooseTest(state.test);
+  applyPrefsToControls(state.savedPrefs);
   renderStaticChrome();
   connectEvents();
   void loadCatalog();

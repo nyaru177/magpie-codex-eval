@@ -482,3 +482,39 @@ test('auto-tags candy and fingerprint outcomes and serves /api/stats', async () 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('server persists UI prefs via PUT /api/prefs, GET /api/prefs, and GET /api/catalog', async () => {
+  const dir = makeTempDir();
+  const gateway = {
+    async listAccounts() { return [{ pin: 'codex/u1', id: 'u1', label: 'u1', provider: 'codex', providerName: 'ChatGPT', kind: 'account', plan: 'plus', on: true, models: ['codex/gpt-6.3-astra'] }]; },
+    async listQuotas() { return []; },
+    async listModels() { return [{ id: 'codex/gpt-6.3-astra', name: 'GPT-6.3 Astra', provider: 'codex', efforts: ['low'] }]; },
+    async generate() { throw new Error('unused'); },
+  };
+  const plugin = await startServer({ port: 0, historyDir: dir, gateway });
+  const base = plugin.url.replace(/\/$/, '');
+  try {
+    const token = await getToken(base);
+    const headers = { 'x-codex-eval-token': token, 'content-type': 'application/json' };
+    assert.deepEqual(await (await fetch(`${base}/api/prefs`, { headers })).json(), {});
+
+    const putRes = await fetch(`${base}/api/prefs`, {
+      method: 'PUT', headers,
+      body: JSON.stringify({ model: 'codex/gpt-6.3-astra', effort: 'low', concurrency: '2', selectedPins: ['codex/u1'] }),
+    });
+    assert.equal(putRes.status, 200);
+    const got = await (await fetch(`${base}/api/prefs`, { headers })).json();
+    assert.equal(got.model, 'codex/gpt-6.3-astra');
+    assert.equal(got.effort, 'low');
+    assert.equal(got.concurrency, '2');
+    assert.deepEqual(got.selectedPins, ['codex/u1']);
+
+    const cat = await (await fetch(`${base}/api/catalog`, { headers })).json();
+    assert.equal(cat.prefs.model, 'codex/gpt-6.3-astra');
+    assert.equal(cat.prefs.effort, 'low');
+    assert.equal(cat.prefs.concurrency, '2');
+  } finally {
+    await plugin.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
