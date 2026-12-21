@@ -13,7 +13,7 @@ const state = {
   language: 'zh-Hans',
   themeMode: 'auto', // auto | light | dark
   hostTheme: null,
-  view: 'workbench', // workbench | history
+  view: 'workbench', // workbench | history | stats
   test: 'pelican',
   accounts: [],
   models: [],
@@ -32,6 +32,8 @@ const state = {
   historyTotal: 0,
   historyFilter: { test: 'all', account: '', tag: '', q: '' },
   historyDetailRun: null,
+  statsData: null,
+  statsFilter: { days: '', test: 'all', model: '', provider: '', sort: 'degraded' },
   openTagMenuKey: null,
   previewCache: new Map(), // previewId -> { kind, html, hasScript }
   modal: { open: false, items: [], index: 0, mode: 'preview', runId: null, rawPayload: null },
@@ -308,7 +310,8 @@ function renderStaticChrome() {
   renderActivePill();
   renderRunStrip();
   if (state.view === 'workbench') renderWorkbenchStage(true);
-  else renderHistoryView();
+  else if (state.view === 'history') renderHistoryView();
+  else renderStatsView();
 }
 
 function renderFingerprintUI() {
@@ -754,6 +757,8 @@ function applyRunDeleted(runId) {
     renderWorkbenchStage(true);
   } else if (state.view === 'history') {
     renderHistoryView();
+  } else if (state.view === 'stats') {
+    void loadStats(true);
   }
   void loadHistory(true);
 }
@@ -778,7 +783,8 @@ function applyRunsCleared(keptRunIds = []) {
   renderActivePill();
   renderRunStrip();
   if (state.view === 'workbench') renderWorkbenchStage(true);
-  else renderHistoryView();
+  else if (state.view === 'history') renderHistoryView();
+  else void loadStats(true);
   void loadHistory(true);
 }
 
@@ -1034,6 +1040,7 @@ function renderTagMenu(item, run) {
             else cardEl.replaceWith(buildEvalCard(item, run));
           }
           void loadHistory(true);
+          if (state.view === 'stats') void loadStats(true);
         } catch (err) {
           showToast(err.message, 'error');
         }
@@ -1473,7 +1480,11 @@ function renderHistoryList() {
 
   for (const row of state.historyItems) {
     const statusInfo = statusBadgeInfo(row.status);
-    const tagged = (row.accounts || []).filter((a) => a.tag);
+    const tagCounts = new Map();
+    for (const a of row.accounts || []) {
+      if (a.tag) tagCounts.set(a.tag, (tagCounts.get(a.tag) || 0) + 1);
+    }
+    const tagOrder = ['degraded', 'anomaly', 'recheck', 'normal'].filter((k) => tagCounts.has(k));
     const rowEl = el('div', {
       class: 'history-row',
       onclick: () => openHistoryDetail(row.id),
@@ -1490,7 +1501,10 @@ function renderHistoryList() {
         row.counts?.passed ? el('span', { class: 'badge good', text: `✓ ${row.counts.passed}` }) : null,
         row.counts?.warned ? el('span', { class: 'badge warn', text: `! ${row.counts.warned}` }) : null,
         row.counts?.failed ? el('span', { class: 'badge bad', text: `✗ ${row.counts.failed}` }) : null,
-        ...tagged.slice(0, 2).map((a) => el('span', { class: 'badge', text: tagLabel(a.tag) })),
+        ...tagOrder.map((k) => {
+          const cnt = tagCounts.get(k);
+          return el('span', { class: `badge ${tagBadgeClass(k)}`, text: cnt > 1 ? `${tagLabel(k)} ×${cnt}` : tagLabel(k) });
+        }),
       ),
       el('div', { class: 'history-meta' },
         el('div', { text: fmtTime(row.startedAt) }),
@@ -1533,6 +1547,308 @@ function renderHistoryView() {
   }
 }
 
+function tagBadgeClass(tag) {
+  if (tag === 'normal') return 'good';
+  if (tag === 'degraded') return 'bad';
+  if (tag === 'anomaly') return 'warn';
+  if (tag === 'recheck') return 'accent';
+  return '';
+}
+
+function fmtPct(ratio) {
+  if (ratio == null || !Number.isFinite(ratio)) return '—';
+  return `${Math.round(ratio * 100)}%`;
+}
+
+async function loadStats() {
+  const f = state.statsFilter;
+  const params = new URLSearchParams();
+  if (f.days) params.set('days', f.days);
+  if (f.test && f.test !== 'all') params.set('test', f.test);
+  if (f.model) params.set('model', f.model);
+  if (f.provider) params.set('provider', f.provider);
+  try {
+    const data = await api(`/api/stats?${params.toString()}`);
+    state.statsData = data;
+    if (state.view === 'stats') renderStatsView();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+function renderStatsFilters() {
+  const chips = $('stats-range-chips');
+  if (!chips) return;
+  chips.replaceChildren();
+  const ranges = [
+    { id: '', label: t('statsAllTime') },
+    { id: '1', label: t('stats24h') },
+    { id: '7', label: t('stats7d') },
+    { id: '30', label: t('stats30d') },
+  ];
+  for (const r of ranges) {
+    chips.append(el('button', {
+      type: 'button',
+      class: `chip${state.statsFilter.days === r.id ? ' active' : ''}`,
+      text: r.label,
+      onclick: () => { state.statsFilter.days = r.id; renderStatsFilters(); void loadStats(); },
+    }));
+  }
+
+  const testSel = $('stats-test-filter');
+  testSel.replaceChildren(
+    new Option(t('historyAllTests'), 'all'),
+    new Option(t('fingerprint'), 'fingerprint'),
+    new Option(t('candy'), 'candy'),
+    new Option(t('pelican'), 'pelican'),
+    new Option(t('custom'), 'custom'),
+  );
+  testSel.value = state.statsFilter.test || 'all';
+
+  const modelSel = $('stats-model-filter');
+  const prevModel = state.statsFilter.model;
+  modelSel.replaceChildren(new Option(t('statsAllModels'), ''));
+  for (const m of state.statsData?.filters?.models || []) modelSel.add(new Option(m, m));
+  modelSel.value = [...modelSel.options].some((o) => o.value === prevModel) ? prevModel : '';
+
+  const provSel = $('stats-provider-filter');
+  const prevProv = state.statsFilter.provider;
+  provSel.replaceChildren(new Option(t('statsAllProviders'), ''));
+  for (const p of state.statsData?.filters?.providers || []) provSel.add(new Option(p.name, p.id));
+  provSel.value = [...provSel.options].some((o) => o.value === prevProv) ? prevProv : '';
+
+  const sortSel = $('stats-sort');
+  sortSel.replaceChildren(
+    new Option(t('statsSortDegraded'), 'degraded'),
+    new Option(t('statsSortHealthy'), 'healthy'),
+    new Option(t('statsSortTotal'), 'total'),
+    new Option(t('statsSortRecent'), 'recent'),
+  );
+  sortSel.value = state.statsFilter.sort || 'degraded';
+}
+
+function buildDistBar(counts, total) {
+  const denom = Math.max(1, total || 0);
+  const segs = [
+    { key: 'normal', val: counts.normal || 0 },
+    { key: 'degraded', val: counts.degraded || 0 },
+    { key: 'recheck', val: counts.recheck || 0 },
+    { key: 'anomaly', val: counts.anomaly || 0 },
+    { key: 'untagged', val: counts.untagged || 0 },
+  ].filter((s) => s.val > 0);
+  return el('div', { class: 'dist-bar' },
+    ...segs.map((s) => el('span', {
+      class: `dist-seg ${s.key}`,
+      style: `width:${(s.val / denom) * 100}%`,
+    })),
+  );
+}
+
+function sortStatsAccounts(list) {
+  const mode = state.statsFilter.sort || 'degraded';
+  return [...list].sort((a, b) => {
+    if (mode === 'healthy') return (b.normalRate ?? -1) - (a.normalRate ?? -1) || b.normal - a.normal || b.total - a.total;
+    if (mode === 'total') return b.total - a.total || (b.degradedRate ?? -1) - (a.degradedRate ?? -1);
+    if (mode === 'recent') return (b.latestAt || 0) - (a.latestAt || 0);
+    return (b.degradedRate ?? -1) - (a.degradedRate ?? -1) || b.degraded - a.degraded || b.total - a.total;
+  });
+}
+
+function renderStatsView() {
+  renderStatsFilters();
+  const body = $('stats-body');
+  if (!body) return;
+  const data = state.statsData;
+  if (!data || !data.overview || data.overview.items === 0) {
+    body.replaceChildren(el('div', { class: 'empty-stage', style: 'min-height:300px' },
+      el('div', { class: 'empty-stage-ico' }, iconEl('barChart')),
+      el('h3', { text: t('statsEmptyTitle') }),
+      el('p', { text: t('statsEmptyDesc') }),
+    ));
+    return;
+  }
+
+  const ov = data.overview;
+  const kpiGrid = el('div', { class: 'stats-kpi-grid' },
+    el('div', { class: 'stats-kpi' },
+      el('div', { class: 'stats-kpi-label', text: t('statsKpiRuns') }),
+      el('div', { class: 'stats-kpi-val', text: String(ov.items) }),
+      el('div', { class: 'stats-kpi-sub', text: t('statsKpiRunsSub', { runs: ov.runs }) }),
+    ),
+    el('div', { class: 'stats-kpi' },
+      el('div', { class: 'stats-kpi-label', text: t('statsKpiNormal') }),
+      el('div', { class: 'stats-kpi-val good', text: fmtPct(ov.normalRate) }),
+      el('div', { class: 'stats-kpi-sub', text: `${ov.normal}/${ov.taggedCount}` }),
+    ),
+    el('div', { class: 'stats-kpi' },
+      el('div', { class: 'stats-kpi-label', text: t('statsKpiDegraded') }),
+      el('div', { class: `stats-kpi-val${ov.degraded > 0 ? ' bad' : ''}`, text: fmtPct(ov.degradedRate) }),
+      el('div', { class: 'stats-kpi-sub', text: `${ov.degraded}/${ov.taggedCount}` }),
+    ),
+    el('div', { class: 'stats-kpi' },
+      el('div', { class: 'stats-kpi-label', text: t('statsKpiIssues') }),
+      el('div', { class: `stats-kpi-val${(ov.anomaly + ov.recheck) > 0 ? ' warn' : ''}`, text: String(ov.anomaly + ov.recheck) }),
+      el('div', { class: 'stats-kpi-sub', text: t('statsKpiIssuesSub', { a: ov.anomaly, r: ov.recheck }) }),
+    ),
+    el('div', { class: 'stats-kpi' },
+      el('div', { class: 'stats-kpi-label', text: t('statsKpiCost') }),
+      el('div', { class: 'stats-kpi-val', text: ov.avgDurationMs > 0 ? fmtSec(ov.avgDurationMs) : '—' }),
+      el('div', { class: 'stats-kpi-sub', text: `${ov.totalTokens} tok${ov.totalQuotaDelta5h > 0 ? ` · 5h ${ov.totalQuotaDelta5h}%` : ''}` }),
+    ),
+  );
+
+  const legendItems = [
+    { key: 'normal', label: t('tagNormal'), val: ov.normal },
+    { key: 'degraded', label: t('tagDegraded'), val: ov.degraded },
+    { key: 'recheck', label: t('tagRecheck'), val: ov.recheck },
+    { key: 'anomaly', label: t('tagAnomaly'), val: ov.anomaly },
+    { key: 'untagged', label: t('statsTagUntagged'), val: ov.untagged },
+  ].filter((x) => x.val > 0 || x.key === 'normal' || x.key === 'degraded');
+
+  const tagCard = el('section', { class: 'stats-card' },
+    el('div', { class: 'stats-card-head' },
+      el('h3', { text: t('statsTagDist') }),
+      el('span', { class: 'muted-xs mono', text: `${ov.taggedCount}/${ov.items}` }),
+    ),
+    buildDistBar(ov, ov.items),
+    el('div', { class: 'dist-legend' },
+      ...legendItems.map((item) => el('span', { class: 'dist-legend-item' },
+        el('span', { class: `dist-swatch ${item.key}` }),
+        el('span', { text: `${item.label} ` }),
+        el('span', { class: 'mono', style: 'font-weight:650', text: String(item.val) }),
+      )),
+    ),
+    el('p', { class: 'stats-rule-note', text: t('statsTagRuleNote') }),
+  );
+
+  const fpModels = data.fingerprintModels || [];
+  const fpMax = Math.max(1, ...fpModels.map((m) => m.count));
+  const fpCard = el('section', { class: 'stats-card' },
+    el('div', { class: 'stats-card-head' },
+      el('h3', { text: t('statsFpDist') }),
+      el('span', { class: 'muted-xs mono', text: ov.fpTotal > 0 ? t('statsFpShort', { m: ov.fpMatch, t: ov.fpTotal }) : '' }),
+    ),
+    fpModels.length > 0
+      ? el('div', { class: 'fp-dist-list' }, ...fpModels.slice(0, 8).map((entry) => {
+          const other = Math.max(0, entry.count - entry.matchCount - entry.mismatchCount);
+          return el('div', { class: 'fp-dist-row' },
+            el('span', { class: 'fp-dist-name', title: entry.model, text: entry.model }),
+            el('div', { class: 'fp-dist-track' },
+              entry.matchCount > 0 ? el('span', { class: 'fp-dist-fill-match', style: `width:${(entry.matchCount / fpMax) * 100}%` }) : null,
+              entry.mismatchCount > 0 ? el('span', { class: 'fp-dist-fill-mismatch', style: `width:${(entry.mismatchCount / fpMax) * 100}%` }) : null,
+              other > 0 ? el('span', { class: 'fp-dist-fill-other', style: `width:${(other / fpMax) * 100}%` }) : null,
+            ),
+            el('span', { class: 'fp-dist-count', text: String(entry.count) }),
+          );
+        }))
+      : el('div', { class: 'muted-xs', style: 'padding:18px 0;text-align:center', text: t('statsFpEmpty') }),
+  );
+
+  const rows = sortStatsAccounts(data.byAccount || []);
+  const tableBody = el('tbody', {}, ...rows.map((acct) => {
+    const latestBadge = acct.latestTag
+      ? el('span', { class: `badge ${tagBadgeClass(acct.latestTag)}`, text: tagLabel(acct.latestTag) })
+      : el('span', { class: 'badge', text: t('statsNoTagYet') });
+    const breakdown = [
+      acct.normal ? el('span', { class: 'badge good', text: `${t('tagNormal')} ${acct.normal}` }) : null,
+      acct.degraded ? el('span', { class: 'badge bad', text: `${t('tagDegraded')} ${acct.degraded}` }) : null,
+      acct.recheck ? el('span', { class: 'badge accent', text: `${t('tagRecheck')} ${acct.recheck}` }) : null,
+      acct.anomaly ? el('span', { class: 'badge warn', text: `${t('tagAnomaly')} ${acct.anomaly}` }) : null,
+    ].filter(Boolean);
+    const signalParts = [];
+    if (acct.fpTotal > 0) {
+      const fpLine = el('div', { class: 'mono' },
+        t('statsFpShort', { m: acct.fpMatch, t: acct.fpTotal }),
+        acct.fpTopMismatch ? el('span', { style: 'color:var(--bad)', text: ` · ${t('statsLikeModel', { m: acct.fpTopMismatch })}` }) : null,
+      );
+      signalParts.push(fpLine);
+    }
+    if (acct.candyGraded > 0) {
+      signalParts.push(el('div', { class: 'mono', text: t('statsCandyShort', { c: acct.candyCorrect, g: acct.candyGraded }) }));
+    }
+    if (signalParts.length === 0) signalParts.push(el('span', { class: 'muted-xs', text: '—' }));
+
+    const pctCls = acct.degradedRate == null ? 'muted' : acct.degradedRate > 0 ? 'bad' : 'good';
+    return el('tr', {},
+      el('td', {},
+        el('div', { class: 'acct-cell' },
+          el('div', { class: 'acct-cell-top' },
+            el('span', { class: 'acct-cell-name', text: acct.label }),
+            latestBadge,
+          ),
+          el('div', { class: 'acct-cell-sub' },
+            acct.plan ? el('span', { class: 'mini-tag', text: acct.plan }) : null,
+            el('span', { text: acct.providerName || acct.provider || '—' }),
+            el('span', { class: 'mono', text: `· ${acct.total}` }),
+          ),
+        ),
+      ),
+      el('td', {}, el('div', { class: 'tag-pills' }, ...(breakdown.length > 0 ? breakdown : [el('span', { class: 'muted-xs', text: '—' })]))),
+      el('td', {},
+        el('div', { class: 'health-cell' },
+          buildDistBar(acct, acct.total),
+          el('span', { class: `health-pct ${pctCls}`, text: fmtPct(acct.degradedRate) }),
+        ),
+      ),
+      el('td', {}, el('div', { class: 'signals-cell' }, ...signalParts)),
+      el('td', {},
+        el('div', { class: 'perf-cell' },
+          el('div', { text: `${acct.avgDurationMs > 0 ? fmtSec(acct.avgDurationMs) : '—'}${acct.avgTtftMs != null ? ` · TTFT ${(acct.avgTtftMs / 1000).toFixed(1)}s` : ''}` }),
+          el('div', { text: `${acct.totalTokens} tok${acct.totalQuotaDelta5h > 0 ? ` · 5h ${acct.totalQuotaDelta5h}%` : ''}` }),
+        ),
+      ),
+      el('td', {},
+        el('div', { class: 'recent-dots' }, ...(acct.recent || []).map((dot) => el('button', {
+          type: 'button',
+          class: 'recent-dot',
+          dataset: { tag: dot.tag || '' },
+          title: `${fmtTime(dot.at)} · ${testName(dot.test)} · ${dot.model}${dot.tag ? ` · ${tagLabel(dot.tag)}` : ''}${dot.fpModel ? ` (${dot.fpModel})` : ''}`,
+          onclick: () => {
+            switchView('history');
+            void openHistoryDetail(dot.runId);
+          },
+        }))),
+      ),
+      el('td', {},
+        el('button', {
+          type: 'button',
+          class: 'btn-ghost xs',
+          text: t('statsViewHistory'),
+          onclick: () => {
+            state.historyFilter.account = acct.pin;
+            switchView('history');
+          },
+        }),
+      ),
+    );
+  }));
+
+  const tableCard = el('section', { class: 'stats-card stats-table-card' },
+    el('div', { class: 'stats-card-head' },
+      el('h3', { text: t('statsAccountTableTitle') }),
+      el('span', { class: 'muted-xs mono', text: `${rows.length}` }),
+    ),
+    el('div', { class: 'stats-table-wrap' },
+      el('table', { class: 'stats-table' },
+        el('thead', {},
+          el('tr', {},
+            el('th', { text: t('statsColAccount') }),
+            el('th', { text: t('statsColBreakdown') }),
+            el('th', { text: t('statsColHealth') }),
+            el('th', { text: t('statsColSignals') }),
+            el('th', { text: t('statsColPerf') }),
+            el('th', { text: t('statsColRecent') }),
+            el('th', { text: '' }),
+          ),
+        ),
+        tableBody,
+      ),
+    ),
+  );
+
+  body.replaceChildren(kpiGrid, el('div', { class: 'stats-split' }, tagCard, fpCard), tableCard);
+}
+
 function switchView(view) {
   state.view = view;
   for (const tab of document.querySelectorAll('.nav-tab')) {
@@ -1542,10 +1858,14 @@ function switchView(view) {
   }
   $('view-workbench').hidden = view !== 'workbench';
   $('view-history').hidden = view !== 'history';
+  $('view-stats').hidden = view !== 'stats';
   if (view === 'history') {
     state.historyDetailRun = null;
     void loadHistory();
     renderHistoryView();
+  } else if (view === 'stats') {
+    void loadStats();
+    renderStatsView();
   } else {
     renderWorkbenchStage(true);
   }
@@ -1692,6 +2012,7 @@ function connectEvents() {
       renderRunStrip();
       if (state.view === 'workbench' && state.activeRunId === run.id) renderWorkbenchStage(true);
       void loadHistory(true);
+      if (state.view === 'stats') void loadStats(true);
     } catch { /* ignore */ }
   });
 }
@@ -1845,6 +2166,32 @@ function init() {
     } catch (err) { showToast(err.message, 'error'); }
   };
 
+  // Stats controls
+  $('stats-test-filter').onchange = (e) => { state.statsFilter.test = e.target.value || 'all'; void loadStats(); };
+  $('stats-model-filter').onchange = (e) => { state.statsFilter.model = e.target.value || ''; void loadStats(); };
+  $('stats-provider-filter').onchange = (e) => { state.statsFilter.provider = e.target.value || ''; void loadStats(); };
+  $('stats-sort').onchange = (e) => { state.statsFilter.sort = e.target.value || 'degraded'; renderStatsView(); };
+  $('stats-export').onclick = () => {
+    if (state.statsData) downloadJson(`codex-eval-stats-${new Date().toISOString().slice(0, 10)}.json`, state.statsData);
+  };
+  $('stats-select-degraded').onclick = () => {
+    const accounts = state.statsData?.byAccount || [];
+    const latestDegraded = accounts.filter((a) => a.latestTag === 'degraded').map((a) => a.pin);
+    const pool = latestDegraded.length > 0 ? latestDegraded : accounts.filter((a) => a.degraded > 0).map((a) => a.pin);
+    const valid = pool.filter((pin) => state.accounts.some((a) => a.pin === pin));
+    if (valid.length === 0) {
+      showToast(t('statsSelectDegradedNone'), 'error');
+      return;
+    }
+    state.selectedPins = new Set(valid);
+    renderAccountList();
+    renderModels();
+    updateStartButton();
+    savePrefs();
+    switchView('workbench');
+    showToast(t('statsSelectDegradedDone', { n: valid.length }), 'ok');
+  };
+
   // Modal controls
   $('modal-close').addEventListener('click', (e) => { e.stopPropagation(); closeModal(); });
   $('modal-backdrop').addEventListener('click', (e) => { if (e.target === $('modal-backdrop')) closeModal(); });
@@ -1879,6 +2226,7 @@ function init() {
         if (rotated) {
           void loadCatalog();
           void loadHistory(true);
+          if (state.view === 'stats') void loadStats(true);
         }
       });
     }

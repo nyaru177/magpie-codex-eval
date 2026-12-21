@@ -408,3 +408,77 @@ test('deleting runs syncs memory, history, previews, and SSE; running batch retu
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('auto-tags candy and fingerprint outcomes and serves /api/stats', async () => {
+  const dir = makeTempDir();
+  const gateway = {
+    async listAccounts() {
+      return [
+        { pin: 'codex/good', id: 'good', label: 'good@icloud.com', provider: 'codex', providerName: 'ChatGPT', kind: 'account', plan: 'plus', on: true, models: ['codex/gpt-6.1-sol', 'codex/gpt-6.3-astra'] },
+        { pin: 'codex/bad', id: 'bad', label: 'bad@icloud.com', provider: 'codex', providerName: 'ChatGPT', kind: 'account', plan: 'plus', on: true, models: ['codex/gpt-6.1-sol', 'codex/gpt-6.3-astra'] },
+      ];
+    },
+    async listQuotas() { return []; },
+    async listModels() {
+      return [
+        { id: 'codex/gpt-6.1-sol', name: 'GPT-6.1 Sol', provider: 'codex', efforts: [] },
+        { id: 'codex/gpt-6.3-astra', name: 'GPT-6.3 Astra', provider: 'codex', efforts: [] },
+      ];
+    },
+    async generate({ account, model }) {
+      if (model === 'codex/gpt-6.1-sol') {
+        return {
+          text: account.pin === 'codex/good' ? '最少需要 21 个。' : '最少需要 19 个。',
+          usage: { inputTokens: 20, outputTokens: 10, reasoningTokens: 0 },
+          route: {}, session: `s-${account.id}-candy`, ttftMs: 15,
+        };
+      }
+      // For fingerprint, return fixture text for both — target gpt-6.3-astra differs from fixture model.
+      return {
+        text: fingerprintText,
+        usage: { inputTokens: 30, outputTokens: 60, reasoningTokens: 0 },
+        route: {}, session: `s-${account.id}-fp`, ttftMs: 25,
+      };
+    },
+  };
+  const plugin = await startServer({ port: 0, historyDir: dir, gateway });
+  const base = plugin.url.replace(/\/$/, '');
+  try {
+    const token = await getToken(base);
+    const headers = { 'x-codex-eval-token': token, 'content-type': 'application/json' };
+
+    const candyStart = await (await fetch(`${base}/api/run`, {
+      method: 'POST', headers,
+      body: JSON.stringify({ accounts: ['codex/good', 'codex/bad'], model: 'codex/gpt-6.1-sol', test: 'candy', runs: 1, concurrency: 2 }),
+    })).json();
+    const candyDone = await waitForRun(base, token, candyStart.id);
+    assert.equal(candyDone.items.find((i) => i.account.pin === 'codex/good').tag, 'normal');
+    assert.equal(candyDone.items.find((i) => i.account.pin === 'codex/bad').tag, 'degraded');
+
+    const fpStart = await (await fetch(`${base}/api/run`, {
+      method: 'POST', headers,
+      body: JSON.stringify({ accounts: ['codex/good'], model: 'codex/gpt-6.3-astra', test: 'fingerprint' }),
+    })).json();
+    const fpDone = await waitForRun(base, token, fpStart.id);
+    const fpItem = fpDone.items[0];
+    assert.equal(fpItem.result.verdict.code, 'differs');
+    assert.equal(fpItem.tag, 'degraded');
+
+    await new Promise((r) => setTimeout(r, 80));
+    const stats = await (await fetch(`${base}/api/stats`, { headers })).json();
+    assert.equal(stats.overview.runs, 2);
+    assert.equal(stats.overview.items, 3);
+    assert.equal(stats.overview.normal, 1);
+    assert.equal(stats.overview.degraded, 2);
+    assert.equal(stats.overview.candyCorrect, 1);
+    assert.equal(stats.overview.candyGraded, 2);
+    assert.equal(stats.overview.fpTotal, 1);
+    assert.equal(stats.overview.fpDiffers, 1);
+    assert.ok(stats.byAccount.length === 2);
+    assert.equal(stats.byAccount[0].pin, 'codex/bad');
+    assert.equal(stats.byAccount[0].degradedRate, 1);
+  } finally {
+    await plugin.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

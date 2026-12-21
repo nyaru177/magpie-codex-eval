@@ -21,6 +21,7 @@
             <span data-i18n="navHistory">历史记录</span>
             <span id="history-badge" class="nav-count">0</span>
           </button>
+          <button type="button" class="nav-tab" data-view="stats" role="tab" aria-selected="false" data-i18n="navStats">统计</button>
         </nav>
       </div>
       <div class="topbar-right">
@@ -199,6 +200,24 @@
         </div>
         <div id="history-detail-body"></div>
       </div>
+    </main>
+
+    <!-- STATS VIEW -->
+    <main id="view-stats" class="stats-view" hidden>
+      <div class="stats-toolbar">
+        <div class="stats-filters">
+          <div id="stats-range-chips" class="chip-row"></div>
+          <select id="stats-test-filter" aria-label="Filter by test"></select>
+          <select id="stats-model-filter" aria-label="Filter by model"></select>
+          <select id="stats-provider-filter" aria-label="Filter by provider"></select>
+          <select id="stats-sort" aria-label="Sort accounts"></select>
+        </div>
+        <div class="stats-actions">
+          <button id="stats-select-degraded" type="button" class="btn-ghost sm" data-i18n="statsSelectDegraded">勾选降智号</button>
+          <button id="stats-export" type="button" class="btn-ghost sm" data-i18n="statsExport">导出统计</button>
+        </div>
+      </div>
+      <div id="stats-body"></div>
     </main>
   </div>
 
