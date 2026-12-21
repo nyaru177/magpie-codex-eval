@@ -6,7 +6,7 @@ const token = document.querySelector('meta[name="codex-eval-token"]')?.content |
 const LANG_KEY = 'codex-eval-language';
 const THEME_KEY = 'codex-eval-theme';
 const PREF_KEY = 'codex-eval-prefs-v3';
-const PREVIEW_CSP = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">`;
+const PREVIEW_CSP = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">`;
 
 const state = {
   language: 'zh-Hans',
@@ -816,7 +816,7 @@ function buildLivePane(item, run) {
 
 function buildPelicanPreviewNode(item, run) {
   const wrap = el('div', { class: 'pelican-frame-wrap' });
-  const frame = el('iframe', { sandbox: '', title: `${item.account.label} Pelican` });
+  const frame = el('iframe', { sandbox: 'allow-scripts', title: `${item.account.label} Pelican` });
   wrap.append(frame);
   if (item.previewId) {
     fetchPreview(item.previewId).then((art) => {
@@ -836,7 +836,7 @@ function buildPelicanPreviewNode(item, run) {
         onclick: () => openPelicanModal(run, item.itemId, 'code'),
       }, iconEl('code'), t('pelicanCode')),
     ),
-    item.hasScript ? el('span', { class: 'badge warn', text: t('pelicanScriptNote') }) : null,
+    item.hasScript ? el('span', { class: 'badge', title: t('pelicanScriptTitle'), text: t('pelicanScriptNote') }) : null,
   );
   return el('div', { style: 'display:flex;flex-direction:column;gap:8px;flex:1' }, wrap, actions);
 }
@@ -1355,7 +1355,7 @@ async function renderModal() {
     const art = await fetchPreview(item.previewId);
     $('modal-copy-btn').onclick = (e) => copyToClipboard(item.result?.answer || art.html, e.currentTarget);
     if (m.mode === 'preview') {
-      body.replaceChildren(el('iframe', { class: 'modal-iframe', sandbox: '', title: item.account?.label || 'Pelican', srcdoc: previewDocHtml(art.html) }));
+      body.replaceChildren(el('iframe', { class: 'modal-iframe', sandbox: 'allow-scripts', title: item.account?.label || 'Pelican', srcdoc: previewDocHtml(art.html) }));
     } else {
       body.replaceChildren(el('pre', { class: 'modal-pre', text: item.result?.answer || art.html }));
     }
