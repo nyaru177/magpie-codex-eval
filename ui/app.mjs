@@ -2,7 +2,8 @@ import { MESSAGES, normalizeLanguage } from './i18n.mjs';
 import { ICONS, iconEl } from './icons.mjs';
 
 const $ = (id) => document.getElementById(id);
-const token = document.querySelector('meta[name="codex-eval-token"]')?.content || '';
+let token = document.querySelector('meta[name="codex-eval-token"]')?.content || '';
+let tokenRefreshPromise = null;
 const LANG_KEY = 'codex-eval-language';
 const THEME_KEY = 'codex-eval-theme';
 const PREF_KEY = 'codex-eval-prefs-v3';
@@ -35,6 +36,8 @@ const state = {
   previewCache: new Map(), // previewId -> { kind, html, hasScript }
   modal: { open: false, items: [], index: 0, mode: 'preview', runId: null, rawPayload: null },
   eventSource: null,
+  sseRetryTimer: null,
+  sseRetryDelay: 1200,
   toastTimer: null,
   tickTimer: null,
   refreshing: false,
@@ -118,14 +121,46 @@ function showNotice(text = '') {
   node.textContent = text;
 }
 
-async function api(path, options = {}) {
+async function refreshPageToken() {
+  if (tokenRefreshPromise) return tokenRefreshPromise;
+  tokenRefreshPromise = (async () => {
+    try {
+      const res = await fetch('./', { cache: 'no-store', credentials: 'same-origin' });
+      if (!res.ok) return false;
+      const html = await res.text();
+      const next = html.match(/<meta\s+name="codex-eval-token"\s+content="([a-f0-9]+)"/i)?.[1] || '';
+      if (!next || next === token) return false;
+      token = next;
+      const meta = document.querySelector('meta[name="codex-eval-token"]');
+      if (meta) meta.content = next;
+      return true;
+    } catch {
+      return false;
+    } finally {
+      tokenRefreshPromise = null;
+    }
+  })();
+  return tokenRefreshPromise;
+}
+
+async function api(path, options = {}, retried = false) {
+  const usedToken = token;
   const headers = {
-    'x-codex-eval-token': token,
+    'x-codex-eval-token': usedToken,
     ...(options.body ? { 'content-type': 'application/json' } : {}),
     ...(options.headers || {}),
   };
   const url = path.startsWith('./') || path.startsWith('../') ? path : `./${path.replace(/^\/+/, '')}`;
   const res = await fetch(url, { ...options, headers });
+  if (res.status === 403 && !retried) {
+    if (token && token !== usedToken) return api(path, options, true);
+    const rotated = await refreshPageToken();
+    if (rotated) {
+      connectEvents();
+      return api(path, options, true);
+    }
+    if (token && token !== usedToken) return api(path, options, true);
+  }
   let payload = null;
   try { payload = await res.json(); } catch { /* ignore non-JSON */ }
   if (!res.ok) throw new Error(payload?.error || `HTTP ${res.status}`);
@@ -1566,6 +1601,10 @@ async function loadCatalog() {
 }
 
 function connectEvents() {
+  if (state.sseRetryTimer) {
+    clearTimeout(state.sseRetryTimer);
+    state.sseRetryTimer = null;
+  }
   if (state.eventSource) {
     try { state.eventSource.close(); } catch { /* ignore */ }
   }
@@ -1573,7 +1612,25 @@ function connectEvents() {
   const es = new EventSource(url);
   state.eventSource = es;
 
+  es.onerror = () => {
+    if (state.eventSource !== es || state.sseRetryTimer) return;
+    try { es.close(); } catch { /* ignore */ }
+    const delay = state.sseRetryDelay;
+    state.sseRetryDelay = Math.min(15_000, Math.round(delay * 1.6));
+    state.sseRetryTimer = setTimeout(async () => {
+      state.sseRetryTimer = null;
+      if (state.eventSource !== es) return;
+      const rotated = await refreshPageToken();
+      connectEvents();
+      if (rotated) {
+        void loadCatalog();
+        void loadHistory(true);
+      }
+    }, delay);
+  };
+
   es.addEventListener('snapshot', (e) => {
+    state.sseRetryDelay = 1200;
     try {
       const { runs } = JSON.parse(e.data);
       state.runs.clear();
@@ -1809,6 +1866,22 @@ function init() {
 
   window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener?.('change', () => {
     if (state.themeMode === 'auto') applyTheme();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && (!state.eventSource || state.eventSource.readyState === EventSource.CLOSED)) {
+      if (state.sseRetryTimer) {
+        clearTimeout(state.sseRetryTimer);
+        state.sseRetryTimer = null;
+      }
+      state.sseRetryDelay = 1200;
+      void refreshPageToken().then((rotated) => {
+        connectEvents();
+        if (rotated) {
+          void loadCatalog();
+          void loadHistory(true);
+        }
+      });
+    }
   });
 
   chooseTest(state.test);
