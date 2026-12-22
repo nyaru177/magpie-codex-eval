@@ -176,19 +176,40 @@
     <main id="view-history" class="history-view" hidden>
       <div id="history-list-wrap">
         <div class="history-toolbar">
-          <div class="history-filters">
-            <div id="history-test-chips" class="chip-row"></div>
-            <select id="history-account-filter" aria-label="Filter by account"></select>
-            <select id="history-tag-filter" aria-label="Filter by tag"></select>
+          <div id="history-test-chips" class="segmented compact" role="group" aria-label="Filter by test"></div>
+          <div class="toolbar-right">
             <div class="search-wrap compact">
               <span id="history-search-ico" class="search-ico"></span>
               <input id="history-search" type="search" data-i18n-placeholder="historySearch" placeholder="搜索模型 / 邮箱 / 提示词…" autocomplete="off">
             </div>
-          </div>
-          <div class="history-actions">
-            <span id="history-count-label" class="mono muted-xs"></span>
-            <button id="history-export" type="button" class="btn-ghost sm" data-i18n="historyExportAll">导出全部</button>
-            <button id="history-clear" type="button" class="btn-ghost sm danger" data-i18n="historyClear">清空历史</button>
+            <div class="popover-wrap">
+              <button id="history-filter-btn" type="button" class="btn-ghost sm popover-trigger">
+                <span id="history-filter-ico" class="ico"></span>
+                <span data-i18n="filterBtn">筛选</span>
+                <span id="history-filter-count" class="filter-count" hidden>0</span>
+              </button>
+              <div id="history-filter-panel" class="popover-panel" hidden>
+                <label class="popover-field">
+                  <span data-i18n="historyAllAccounts">全部账号</span>
+                  <select id="history-account-filter" aria-label="Filter by account"></select>
+                </label>
+                <label class="popover-field">
+                  <span data-i18n="historyAllTags">全部标签</span>
+                  <select id="history-tag-filter" aria-label="Filter by tag"></select>
+                </label>
+                <div class="popover-foot">
+                  <button id="history-filter-reset" type="button" class="link-btn" data-i18n="resetFilters">重置筛选</button>
+                </div>
+              </div>
+            </div>
+            <div class="popover-wrap">
+              <button id="history-more-btn" type="button" class="icon-btn" aria-label="More actions"></button>
+              <div id="history-more-panel" class="popover-panel menu" hidden>
+                <button id="history-export" type="button" class="menu-item" data-i18n="historyExportAll">导出全部</button>
+                <div class="menu-sep"></div>
+                <button id="history-clear" type="button" class="menu-item danger" data-i18n="historyClear">清空历史</button>
+              </div>
+            </div>
           </div>
         </div>
         <div id="history-list" class="history-list"></div>
@@ -206,15 +227,37 @@
     <main id="view-stats" class="stats-view" hidden>
       <div class="stats-toolbar">
         <div class="stats-filters">
-          <div id="stats-range-chips" class="chip-row"></div>
-          <select id="stats-test-filter" aria-label="Filter by test"></select>
-          <select id="stats-model-filter" aria-label="Filter by model"></select>
-          <select id="stats-provider-filter" aria-label="Filter by provider"></select>
-          <select id="stats-sort" aria-label="Sort accounts"></select>
+          <div id="stats-range-chips" class="segmented compact" role="group" aria-label="Time range"></div>
+          <select id="stats-test-filter" class="toolbar-select" aria-label="Filter by test"></select>
+          <div class="popover-wrap">
+            <button id="stats-filter-btn" type="button" class="btn-ghost sm popover-trigger">
+              <span id="stats-filter-ico" class="ico"></span>
+              <span data-i18n="filterBtn">筛选</span>
+              <span id="stats-filter-count" class="filter-count" hidden>0</span>
+            </button>
+            <div id="stats-filter-panel" class="popover-panel" hidden>
+              <label class="popover-field">
+                <span data-i18n="statsAllModels">全部模型</span>
+                <select id="stats-model-filter" aria-label="Filter by model"></select>
+              </label>
+              <label class="popover-field">
+                <span data-i18n="statsAllProviders">全部供应商</span>
+                <select id="stats-provider-filter" aria-label="Filter by provider"></select>
+              </label>
+              <div class="popover-foot">
+                <button id="stats-filter-reset" type="button" class="link-btn" data-i18n="resetFilters">重置筛选</button>
+              </div>
+            </div>
+          </div>
         </div>
         <div class="stats-actions">
           <button id="stats-select-degraded" type="button" class="btn-ghost sm" data-i18n="statsSelectDegraded">勾选降智号</button>
-          <button id="stats-export" type="button" class="btn-ghost sm" data-i18n="statsExport">导出统计</button>
+          <div class="popover-wrap">
+            <button id="stats-more-btn" type="button" class="icon-btn" aria-label="More actions"></button>
+            <div id="stats-more-panel" class="popover-panel menu" hidden>
+              <button id="stats-export" type="button" class="menu-item" data-i18n="statsExport">导出统计</button>
+            </div>
+          </div>
         </div>
       </div>
       <div id="stats-body"></div>
